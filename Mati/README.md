@@ -4,6 +4,10 @@
 
 <h1 align="center">Mati</h1>
 
+> **This is Mati's technical README:** how it works, what was measured, running
+> it from Terminal, and every setting. To install and use Mati, start with the
+> [main README](../README.md).
+
 <p align="center">
   <b>The sidekick that lives on your Mac, remembers you, and tells no one.</b><br>
   Free. No account. No subscription. Your conversations stay on your computer.
@@ -770,8 +774,13 @@ miss.** Deleting the folder leaves the encryption key behind in macOS's
 keychain, where it will sit forever protecting nothing.
 
 ```sh
-security delete-generic-password -s ollin-vault -a data-key
+security delete-generic-password -s ollin-vault
 ```
+
+Run it again until it says the item could not be found: each install keeps its
+key under an account of its own (`data-key-` and a random suffix, recorded in
+the vault file), and Keychain Access finds them all by searching for
+`ollin-vault`.
 
 ⚠️ `ollin-vault` is the right item. The name is a fixed label, not the
 product's name: renaming it would orphan every key already stored under it.
@@ -892,8 +901,7 @@ If you're here for the architecture rather than the assistant:
 - **Consolidation that modifies the substrate.** Dreaming changes stored state
   and the memory index is repaired to match.
 - **Verified persistence.** Memory is bit-identical across restarts and survives
-  dreaming; there is a test suite that measures this
-  (`Mati/test_persistence.py`).
+  dreaming.
 - **One gate for what becomes a memory.** Everything — lived, read, asked,
   computed — passes through a single check with named rules, and refusals are
   recorded rather than dropped silently (`Mati/admit.py`).
@@ -917,9 +925,9 @@ We would rather you learn these here than discover them:
   alternative is letting you assume otherwise.
 
 - **The field does not produce language.** Composition — grammar, binding — comes
-  from the language model. We measured the field's compositional capacity
-  directly and it is ~99% additive, which is not enough for grammar. The language
-  faculty is borrowed, deliberately, and we say so.
+  from the language model. Measured directly, the field's composition is ~98%
+  additive, which is not enough for grammar. The language faculty is borrowed,
+  deliberately, and is stated as such.
 - **Encryption covers what you said, not the shape of it.** Memory bodies are
   ciphertext; the retrieval index, timestamps and provenance labels are not,
   because recall has to work before the vault is open. Someone with your disk or
