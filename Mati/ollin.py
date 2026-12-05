@@ -1011,21 +1011,18 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         if verbose:
             print(f"  [films] skipped: {e}", file=sys.stderr)
 
-    # ⚠️ EVENTS: THE HONEST STATE, WHICH IS USUALLY "OFF". With no key this
-    # says where to get one rather than letting the model improvise a gig
-    # listing — a confabulated concert is a wasted evening, not a wrong
-    # sentence. Nothing is fetched on this path; `/events` does that when
-    # asked, because a location plus "what is on tonight" is a real
-    # disclosure and does not belong on an idle turn.
-    try:
-        from . import events as _ev
-        if _ev.asks_about_events(user_text) and not _ev.enabled():
-            parts.append("<computed>\nI cannot look up events: "
-                         + _ev.why_off() + "\n</computed>")
-            info["events_off"] = True
-    except Exception as e:                              # noqa: BLE001
-        if verbose:
-            print(f"  [events] skipped: {e}", file=sys.stderr)
+    # ⚠️ EVENTS: MATI HAS NO LISTINGS TO READ, AND SAYS SO. Without this the
+    # model improvises a gig listing — a confabulated concert is a wasted
+    # evening, not a wrong sentence.
+    _t = (user_text or "").lower()
+    if any(p in _t for p in (
+            "concert", "gig", "live music", "show tonight", "what's on tonight",
+            "whats on tonight", "events near", "any events", "tickets for",
+            "playing tonight", "tour dates", "concierto",
+            "qué hay esta noche", "que hay esta noche")):
+        parts.append("<computed>\nI cannot look up concerts or events: I have "
+                     "no listings to read.\n</computed>")
+        info["events_off"] = True
 
     # ⚠️ DIRECTIONS: ONLY THE LIMITS, NEVER THE ROUTE. A route needs a
     # destination parsed out of the sentence, and guessing one would send

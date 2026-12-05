@@ -1,15 +1,14 @@
 """
 Keys the person brings themselves. One answer to a wall three modules hit.
 
-eBay's Browse API, UCP's agent profile and the event APIs (Ticketmaster,
-Bandsintown) are all FREE and all need a credential. The same thing is true
-of each of them:
+Services such as eBay's Browse API and UCP's agent profile are free, and each
+needs a credential. The same thing is true of each of them:
 
     ⚠️ A SHARED KEY BAKED INTO A PUBLIC APACHE-2.0 BUILD IS NOT A KEY.
 
 Anyone can read it out of the source, it gets revoked the first time someone
 abuses it, and every install dies together. So there is exactly one rule here
-and it resolves all three at once:
+and it resolves them all at once:
 
     MATI SHIPS NO KEYS. Every key-gated feature is OFF until the person
     puts in their own, and says plainly where to get one and what it costs.
@@ -50,18 +49,6 @@ class Unknown(KeyError):
 # `cost` is stated because the standing constraint is NO PAID APIs, and a
 # free tier that quietly became paid is exactly how Yelp caught people out.
 SERVICES = {
-    "ticketmaster": {
-        "what": "concerts and live events near a place",
-        "where": "developer.ticketmaster.com — free developer account",
-        "cost": "free tier",
-        "field": "Consumer Key",
-    },
-    "bandsintown": {
-        "what": "tour dates for specific artists",
-        "where": "artists.bandsintown.com/support — request an app_id",
-        "cost": "free, but commercial use needs their approval",
-        "field": "app_id",
-    },
     "ebay": {
         "what": "eBay listings, including ones filtered to near you",
         "where": "developer.ebay.com — free developer account",

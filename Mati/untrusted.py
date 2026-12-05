@@ -23,8 +23,7 @@ unbidden on later turns, long after the feed is forgotten.
 
 WHAT COUNTS AS OUTSIDE: RSS titles and summaries, OpenStreetMap place names
 (⚠️ **anyone can edit OSM** — a café renamed to an instruction is trivial),
-Flipp merchant and product names, Ticketmaster event and venue names,
-archive.org titles, and OpenGraph tags from any page someone pastes.
+Flipp merchant and product names, archive.org titles, and OpenGraph tags from any page someone pastes.
 
 ⚠️ THE PERSON'S OWN WORDS ARE NOT CLEANED BY THIS. They are not untrusted, and
 mangling someone's own message to protect them from themselves would be both
