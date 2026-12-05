@@ -39,9 +39,13 @@ Third-party dependencies
 
 NumPy                 BSD 3-Clause    https://numpy.org
 tiktoken              MIT             https://github.com/openai/tiktoken
+GPT-2 tokenizer files Modified MIT    https://github.com/openai/gpt-2
 Ollama (external)     MIT             https://ollama.com
 React 18.3.1          MIT            https://react.dev
 React DOM 18.3.1      MIT            https://react.dev
+
+GPT-2's two tokenizer vocabulary files ship in `Mati/field/gpt2/`, unmodified,
+with OpenAI's license text beside them (`Mati/field/gpt2/LICENSE`).
 
 React and React DOM are vendored verbatim and unmodified in the application
 (`vendor/react*.production.min.js`), which draws the avatar. Their full MIT

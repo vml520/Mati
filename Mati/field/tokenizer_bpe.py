@@ -9,7 +9,8 @@
 """
 BPE Subset Tokenizer — Phase 4.
 
-Uses GPT-2 BPE (via tiktoken) with vocabulary reduction:
+Uses GPT-2 BPE (via tiktoken, from the files shipped in `gpt2/`) with
+vocabulary reduction:
     1. Tokenize training corpus with full GPT-2 tokenizer (50,257 tokens).
     2. Count token frequencies in corpus.
     3. Keep the top min(max_vocab, n_unique) most frequent tokens.
@@ -29,12 +30,61 @@ only vocab_size parameter changes.
 """
 
 import json
+import os
+import threading
 from collections import Counter
 
 import tiktoken
+from tiktoken.load import data_gym_to_mergeable_bpe_ranks
 
 UNK_ID = 0
 BOS_ID = 1
+
+# ⚠️ GPT-2'S TWO FILES SHIP WITH THE CODE AND ARE READ FROM HERE, NEVER
+# FETCHED. `tiktoken.get_encoding('gpt2')` would download them from OpenAI's
+# public store whenever its cache is empty, and that cache is the temp folder,
+# which macOS empties at every restart: the first start after a restart would
+# need the network. These are the same files, byte for byte. The sha256s are
+# the ones tiktoken itself pins for 'gpt2', checked on every load, so a damaged
+# copy fails loudly instead of cutting text differently. Their licence is in
+# `gpt2/LICENSE`.
+#
+# ⚠️ A LOCAL PATH NEVER REACHES THE NETWORK: tiktoken's reader opens any path
+# without "://" with `open()`. It also keeps a copy in its temp cache, keyed by
+# this path; that copy is hash-checked too, and losing it costs nothing.
+GPT2_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gpt2")
+_GPT2_FILES = (
+    ("vocab.bpe",
+     "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5"),
+    ("encoder.json",
+     "196139668be63f3b5d6574427317ae82f612a97c5d1cdaf36ed2256dbf636783"),
+)
+_gpt2_lock = threading.Lock()
+_gpt2_enc = None
+
+
+def gpt2_encoding():
+    """GPT-2's tokenizer, built once per process from the shipped files."""
+    global _gpt2_enc
+    with _gpt2_lock:
+        if _gpt2_enc is None:
+            # The pattern and the special token exactly as tiktoken's own
+            # 'gpt2' definition has them; importing it fetches nothing.
+            from tiktoken_ext.openai_public import ENDOFTEXT, r50k_pat_str
+            paths = [os.path.join(GPT2_DIR, f) for f, _h in _GPT2_FILES]
+            missing = [p for p in paths if not os.path.exists(p)]
+            if missing:
+                raise FileNotFoundError(
+                    "GPT-2's tokenizer files are missing from the install: "
+                    + ", ".join(missing))
+            ranks = data_gym_to_mergeable_bpe_ranks(
+                vocab_bpe_file=paths[0], encoder_json_file=paths[1],
+                vocab_bpe_hash=_GPT2_FILES[0][1],
+                encoder_json_hash=_GPT2_FILES[1][1])
+            _gpt2_enc = tiktoken.Encoding(
+                name="gpt2", explicit_n_vocab=50257, pat_str=r50k_pat_str,
+                mergeable_ranks=ranks, special_tokens={ENDOFTEXT: 50256})
+        return _gpt2_enc
 
 
 class BPESubsetTokenizer:
@@ -56,7 +106,7 @@ class BPESubsetTokenizer:
     """
 
     def __init__(self, max_vocab: int = 2000):
-        self._gpt2      = tiktoken.get_encoding('gpt2')
+        self._gpt2      = gpt2_encoding()
         self.max_vocab  = max_vocab
         self.vocab_size = 2          # grows to V after fit()
         self._id_map    = {}         # gpt2_id   → remapped_id
