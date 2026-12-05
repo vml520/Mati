@@ -2,7 +2,7 @@
 
 ## Why this exists
 
-The phase field encodes multi-token context ~99% **additively** — spatial
+The phase field encodes multi-token context ~98% **additively** — spatial
 interaction 0.008, temporal 0.022, against 0.840 for a real tensor code, and
 unchanged by training. Grammar needs conjunctive binding, and the field does not
 supply it.
@@ -88,7 +88,7 @@ would invalidate the prefix.
 | `config.py` | model id, generation + coupling tunables, and the reasons behind them |
 | `llm.py` | provider clients — Ollama by default, Anthropic optional |
 | `bridge.py` | the actual coupling: field → context, reply → θ₀ |
-| `mati.py` | one end-to-end turn; the system prompt lives here |
+| `ollin.py` | one end-to-end turn; the system prompt lives here |
 | `server.py` | **the one process that owns θ₀.** Both apps are its clients |
 | `client.py` | shared transport + a chat REPL |
 | `exclusive.py` | one-owner-of-θ₀ guard for every tool that loads the field |

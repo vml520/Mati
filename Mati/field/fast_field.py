@@ -18,7 +18,6 @@ Also precomputes the distance matrix once in _build_coupling (positions
 are fixed between migrate() calls) eliminating O(N²) recomputation per step.
 
 Typical speedup: 20-50× on CPU relative to PhaseField.
-v20.3 is untouched.
 """
 
 import numpy as np

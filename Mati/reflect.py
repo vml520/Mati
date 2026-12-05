@@ -478,8 +478,8 @@ def reflect_on_charter(lm, tok, llm, rounds=CHARTER_ROUNDS, db_path=None,
         if said is None:
             ask = _CHARTER_OPENING + "\n\nThe passage:\n" + passage[:900]
         else:
-            # ⚠️ The passage travels with EVERY round. Round 2 asked bare
-            # would be a model talking about a principle it can no longer see.
+            # ⚠️ The passage travels with EVERY round, so the model can always
+            # see the principle it is asked about.
             ask = (_CHARTER_NEXT + "\n\nThe passage:\n" + passage[:900]
                    + "\n\nWhat you said a moment ago:\n" + said)
         got = _round(lm, tok, llm, ask, _CHARTER_FOLLOW, _CHARTER_FOLLOW_NONE,

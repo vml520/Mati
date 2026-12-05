@@ -37,8 +37,9 @@ import sqlite3
 
 from . import bridge
 
-# Measured, not assumed. `WORK_S` is the time a passage costs while it is being
-# studied; `WALL_S` is how long one takes to come round, because studying waits
+# Measured, not assumed. `WORK_S_PER_PASSAGE` is the time a passage costs while
+# it is being studied; `WALL_S_PER_PASSAGE` is how long one takes to come round,
+# because studying waits
 # for an idle machine. The second is what a person actually experiences and is
 # the one quoted.
 WORK_S_PER_PASSAGE = 48

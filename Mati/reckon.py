@@ -19,8 +19,7 @@ Design rules:
     "I remember".
 
 Two limits are enforced here rather than in the engine, because both are about
-what survives a *conversation* rather than what is mathematically true. See
-`test_reckon.py`, which measures both.
+what survives a *conversation* rather than what is mathematically true.
 """
 
 import re

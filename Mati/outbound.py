@@ -5,11 +5,10 @@ Fetching an address that came from outside, without reaching this machine.
     with outbound.urlopen(req, timeout=10) as r: ...
 
 ⚠️ THE CHECK IS ON THE ADDRESS CONNECTED TO, NOT ON HOW THE URL IS SPELT.
-`world.is_public_url` used to read the host as a string, and a string has too
-many spellings: `2130706433`, `0x7f000001`, `017700000001`, `0`,
-`[::ffff:127.0.0.1]` and `localhost.` all reach this machine, and a public
-name can simply resolve to 127.0.0.1. Measured against the old check, 8 of 11
-such spellings got through. So the name is resolved, EVERY address it returns
+A host read as a string has too many spellings: `2130706433`, `0x7f000001`,
+`017700000001`, `0`, `[::ffff:127.0.0.1]` and `localhost.` all reach this
+machine, and a public name can simply resolve to 127.0.0.1. So the name is
+resolved, EVERY address it returns
 must be out in the world, and the socket connects to one of those checked
 addresses — not to a second lookup that could answer differently.
 

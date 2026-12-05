@@ -56,7 +56,6 @@ from .fast_field import FastPhaseField
 # Physical omega bound: ω = E₀·m/ℏ with ℏ = dt (field time unit) and m_max = 0.05 (max_rho).
 # Derived: OMEGA_MAX = E₀ · max_rho / dt = 1.0 · 0.05 / 0.05 = 1.0.
 # At this cap: vθ_ss = OMEGA_MAX / STICKINESS = 20, giving Δθ = dt·vθ = 1 rad/step.
-# The runaway hit 1.6×10⁸ — six orders of magnitude above this physical bound.
 _DT       = 0.05
 _MAX_RHO  = 0.05   # fermion exclusion cap (max_rho in trainer)
 OMEGA_MAX = E_0 * _MAX_RHO / _DT   # = 1.0
@@ -541,7 +540,7 @@ class MultiModeField:
                         if j < n_nodes:
                             node_ags[j] = ags * factor
             else:
-                # Legacy: inverse-occupancy brake only, no phase alignment
+                # No sink weights: the inverse-occupancy brake alone, no phase alignment
                 for s, region in enumerate(sink_regions):
                     for j in region:
                         if j < n_nodes:

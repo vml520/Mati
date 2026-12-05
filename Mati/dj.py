@@ -916,9 +916,8 @@ def what_played(when_words, db_path=None):
     # `weekday() == 6` would also match last Sunday.
     # ⚠️ LOCAL AND TIMEZONE-AWARE, because `history` returns aware local times
     # via `_local` — it stores UTC and converts on the way out. A naive
-    # `datetime.now()` here raised "can't compare offset-naive and
-    # offset-aware" on the first comparison, and a naive `.date()` would have
-    # silently answered yesterday's question around midnight.
+    # `datetime.now()` cannot be compared with them, and a naive `.date()`
+    # would answer yesterday's question around midnight.
     import datetime as _dt
     now = _dt.datetime.now().astimezone()
     today = now.date()

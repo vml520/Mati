@@ -54,7 +54,6 @@ Thread safety:
 Usage (background thread in chat):
     from .dreaming import DreamingLoop
     dreamer = DreamingLoop(lm, tok, replay_buffer=replay_buffer,
-                           broadcast_fn=_broadcast_modules,
                            notes_conn=notes_conn)
     dreamer.start()
     ...
@@ -91,7 +90,8 @@ class DreamingLoop:
                          the training α_gs of 0.05)
         verbose        : print cycle metrics
         replay_buffer  : list of turn records for replay consolidation
-        broadcast_fn   : _broadcast_modules function from chat_qa.py
+        broadcast_fn   : optional; (text, lm, tok, notes_conn) → (experiences, _).
+                         Re-imprints the recall that shaped a turn; None skips it
         notes_conn     : sqlite3 connection to notes DB
     """
 

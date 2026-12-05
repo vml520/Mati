@@ -128,8 +128,8 @@ def holds_field():
     """Is ANYTHING holding the field right now — Mati or a tool?
 
     Both are asked, because they fail differently: the server can be up and
-    awake without having written a lock (an older build, or a crash between
-    taking the field and recording it), and a tool holding the field has no
+    awake without having written a lock (a crash between taking the field and
+    recording it), and a tool holding the field has no
     HTTP surface to ask at all.
     """
     cur = held_by()

@@ -7,26 +7,26 @@
 # before `from __future__`, which is a SyntaxError that `ast.parse`
 # does not report.
 """
-Mati's phase-field engine, v20.3
+Mati's phase-field engine
 ───────────────────────────────────────────────────────────────────────────────
 M = R³ × S¹
 
 θ(x,t) : R³ → S¹  phase field on mobile nodes in R³.
 
-REGIME (required distinction — tft-corrected-derivations §2):
-──────────────────────────────────────────────────────────────
+REGIME (a required distinction):
+────────────────────────────────
 This module implements the DISSIPATIVE FIRST-ORDER regime: gradient flow of the
 TFT energy functional (Kuramoto-type settling). The conservative SECOND-ORDER
 regime — the sine-Gordon equation (1/c²)∂²θ/∂t² − ∇²θ + (Λ/ℓ₀²)sin θ = 0 —
 is the physics-paper dynamics. Same functional, two regimes. Do not conflate.
 
-New in v20.3 — Dynamic field size from energy density:
-────────────────────────────────────────────────────────
+Dynamic field size from energy density:
+───────────────────────────────────────
 Nodes have positions x ∈ R³ and can migrate. Coupling is by spatial distance,
 cut off at coherence length ℓ₀. Field size is not fixed — it emerges from the
 energy density of the input via λ_eff:
 
-    λ_eff = α · ⟨|∇θ|²⟩ · vol_element       (from cheat sheet §10)
+    λ_eff = α · ⟨|∇θ|²⟩ · vol_element
 
 λ_eff amplifies the gradient term in each step:
     dθ/dt = (1 + λ_eff) · ℓ₀² · ∇²θ
@@ -40,21 +40,20 @@ this at each scale. λ_eff ≠ Λ numerically — λ_eff is dynamic (input-drive
 High-energy input → large ⟨|∇θ|²⟩ → large λ_eff → carriers propagate deeper.
 The active field volume expands with input energy density.
 
-Node migration (from v13):
+Node migration:
     Nodes with high phase disagreement move toward input centroid.
     Coupling matrix recomputed after each migration.
     Field finds its own geometry in R³.
 
-All v20.2 functionality preserved:
+What it provides:
     Ground state θ₀, deform_ground_state, identify_sinks,
     encode_triplet, decode_triplet, measure_settlement,
     learn_patterns, test_recognition, print_triplet_space,
-    print_settlement_report, save_state.
+    print_settlement_report.
 ───────────────────────────────────────────────────────────────────────────────
 """
 
 import numpy as np
-import json, os
 
 # ── First-class scales ────────────────────────────────────────────────────────
 E_0   = 1.0
@@ -514,71 +513,3 @@ def print_settlement_report(settlement_history):
         vals  = "  ".join(f"{s:>8}" for s in hist)
         delta = hist[0] - hist[-1]
         print(f"  {lbl:<6} {vals}  {delta:>+6}")
-
-# ── Save / load ───────────────────────────────────────────────────────────────
-SAVE_PATH = os.path.expanduser("~/mati_saves/field_v20_3.json")
-
-def save_state(field, sink_idx, library, mass_profile, results,
-               theta_0, settlement_history):
-    os.makedirs(os.path.dirname(SAVE_PATH), exist_ok=True)
-    state = {
-        "version": "20.3",
-        "field": {
-            "N": field.N, "N_boundary": N_BOUNDARY, "SPACE_L": SPACE_L,
-            "E_0": E_0, "l_0": l_0, "g_eff": g_eff, "beta": beta,
-            "alpha": alpha, "alpha_gs": alpha_gs,
-            "XI": XI, "SIGMA": SIGMA,
-            "dynamics":      "(1+lambda_eff)*l0^2*nabla2(theta) + carrier_inflow",
-            "lambda_eff":    "alpha * <|grad_theta|^2> * vol_element",
-            "ground_update": "theta_0 += alpha_gs * sin(theta_res - theta_0)",
-        },
-        "nodes":              [n.to_dict() for n in field.nodes],
-        "sink_indices":       [int(i) for i in sink_idx],
-        "sink_positions":     [field.nodes[i].position.tolist() for i in sink_idx],
-        "triplet_library":    {k: v.tolist() for k, v in library.items()},
-        "mass_profile":       mass_profile.tolist(),
-        "theta_0_evolved":    theta_0.tolist(),
-        "settlement_history": settlement_history,
-        "test_results":       results
-    }
-    with open(SAVE_PATH, 'w') as f:
-        json.dump(state, f, indent=2)
-    print(f"\n  Saved → {SAVE_PATH}")
-
-# ── Main ──────────────────────────────────────────────────────────────────────
-if __name__ == "__main__":
-    print("╔══════════════════════════════════════╗")
-    print("║     Mati phase-field engine v20.3   ║")
-    print("║     θ(x): R³ → S¹  phase field      ║")
-    print("║     Dynamic field — mobile nodes     ║")
-    print("╚══════════════════════════════════════╝\n")
-    print(f"  Nodes: {N_NODES}  Boundary: {N_BOUNDARY}  SPACE_L: {SPACE_L}")
-    print(f"  E₀={E_0}  ℓ₀={l_0}  g_eff={g_eff}  β={beta}")
-    print(f"  ξ={XI}  σ={SIGMA}  α={alpha:.4f}  α_gs={alpha_gs:.6f}\n")
-
-    # 1. Ground state
-    field   = make_field()
-    theta_0, mass_0 = compute_ground_state(steps=200)
-
-    # 2. Sinks
-    sink_idx, mass_profile = identify_sinks(field, theta_0, mass_0,
-                                            n_probes=30, steps=320)
-
-    # 3. Learn
-    library, theta_0_ev, mass_0_ev, settlement_history = \
-        learn_patterns(field, theta_0, mass_0, sink_idx,
-                       steps=320, n_presentations=3)
-
-    # 4. Report
-    print_triplet_space(library, field, sink_idx)
-    print_settlement_report(settlement_history)
-
-    # 5. Recognize
-    results = test_recognition(field, theta_0_ev, mass_0_ev,
-                               sink_idx, library, steps=320)
-
-    # 6. Save
-    save_state(field, sink_idx, library, mass_profile, results,
-               theta_0_ev, settlement_history)
-
-    print("\n  v20.3 complete.")

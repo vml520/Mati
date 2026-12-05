@@ -1414,14 +1414,11 @@ def deepen_shallow(lm, tok, db_path=None, limit=1, should_stop=None):
         for note_id, body, had in rows:
             if should_stop is not None and should_stop():
                 break
-            # ⚠️ `had` is None for every note written before the column
-            # existed. The WHERE clause above deliberately admits those (NULL
-            # means UNKNOWN depth, not full depth) — so this arithmetic has to
-            # admit them too. It did not, and `int(None)` raised straight out
-            # of the worker's `queue.Empty` branch, which is not inside a
-            # try/except: it killed the worker THREAD outright. Mati then sat
-            # awake with a stuck queue and no reindexing at all, looking
-            # healthy on /health. Treat unknown as zero passes done.
+            # ⚠️ `had` is None for a note with no recorded depth. The WHERE
+            # clause above admits those (NULL means UNKNOWN depth, not full
+            # depth), so this arithmetic must admit them too: unknown counts
+            # as zero passes done. `int(None)` would raise inside the
+            # worker's idle branch.
             done_so_far = 0 if had is None else int(had)
             owed = _IMPRINT_PASSES - done_so_far
             ids = tok.encode(key_points(vault.open_body(body)))[:C.TRIPLET_CAP]

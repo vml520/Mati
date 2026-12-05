@@ -9,14 +9,14 @@
 """
 Context encoder: token IDs → phase boundary conditions on the field.
 
-Layout (reuses v20.3 8×8 boundary grid at z=0):
+Layout (the base engine's 8×8 boundary grid at z=0):
     The 64 boundary nodes are arranged as 8 rows × 8 columns in x-y.
     Each row l (0=oldest, 7=most recent) is locked to the phase of
     context token at position l.
 
     e_k = 2π · k / V    (reference phase for token k on S¹)
 
-This is structurally identical to apply_boundary() in v20.3, extended
+This is structurally identical to apply_boundary() in base.py, extended
 to L=8 spatial rows instead of a single pattern function.
 """
 

@@ -44,12 +44,11 @@ from . import vault
 # Asked in this order. Only the first is required — a name is what makes the
 # difference between "I don't remember" and "I don't remember, Sam", and the
 # rest are things people actually want an assistant to hold onto.
-# ⚠️ "Anything else Mati should ALWAYS KNOW about you?" was cut.
-# A program that opens by asking what it should always know about you reads as
-# a program building a file on you — and the phrasing pressed for something
-# permanent and important at the exact moment someone is least sure what they
-# want to hand over. It is now an optional bio, in their words, at whatever
-# length they like, or nothing at all.
+# ⚠️ NO "WHAT SHOULD MATI ALWAYS KNOW ABOUT YOU?" A program that opens by
+# asking what it should always know about you reads as a program building a
+# file on you, and it presses for something permanent at the moment someone is
+# least sure what to hand over. There is an optional bio instead, in their
+# words, at whatever length they like, or nothing at all.
 QUESTIONS = [
     ("name",      "What should Mati call you?",                       True),
     # Separate from what to CALL them: someone called Sam may be Samantha on

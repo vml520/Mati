@@ -9,13 +9,10 @@ mind. Mati confirms when a step is done, holds every option until a choice is
 confirmed, and keeps a record of all advice and its result, so it offers
 something again only if necessary.
 
-⚠️ WHY THIS EXISTS. Asked to help with a plan, Mati remembered what it was and
-why, then advised a step the person had already finished — after the previous
-conversation had ended with "I have all the paperwork ready". The correction
-was STORED. It did not count: the four memories the field handed that turn
-were none of them from the night before (the field chooses by when, not
-what), an episode records what was SAID and not what was DECIDED, and a 3B
-asked to help with a move fills the gap with its standard checklist.
+⚠️ WHY THIS EXISTS. An episode records what was SAID, not what was DECIDED,
+and the field chooses memories by when, not what. So a finished step can be
+stored and still not count, and a 3B asked to help with a plan fills the gap
+with its standard checklist.
 
 So, as `brief.py` says of targets: **state, not memory.** What is open, done,
 chosen and already suggested is kept here, said in code when the project

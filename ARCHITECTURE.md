@@ -14,7 +14,7 @@ the other three jobs were shown not to need a field.
 | | form | why |
 |---|---|---|
 | **Language** | **FIELD** | It *is* the field. θ₀ shaped by imprinting is what Mati is. |
-| **Logic** | MODULE | `Mati/field/math.py` is exact to 1e-14. The field is **not load-bearing** for it: factoring scores 33% with the field against a 25.5% control. |
+| **Logic** | MODULE | `Mati/field/math.py` is exact to 1e-14. The field is **not load-bearing** for it: in 275 period-finding trials the field found the period 33.1% of the time against 25.5% for a random-phase control (McNemar p = 0.005), and about two thirds of runs reach the factors through the classical fallback, which finds them regardless. |
 | **Memory** | MODULE | Lexical retrieval finds the right memory **0.838** of the time on a validated harness; field addressing finds it **0.036**, against chance at 0.009. |
 | **Security / health** | MODULE | The failures that matter are process-level, not field-structured. |
 
@@ -22,7 +22,9 @@ the other three jobs were shown not to need a field.
 
 ⚠️ **This is not a demotion of the field.** It is the language substrate, the
 thing that gets trained, and the identity — the field IS Mati. The one job it
-does not do is **being a retrieval index**, where it performs at chance.
+does not do is **being a retrieval index**, where it finds the right memory 4
+times in 111: barely above the 1 expected by chance, and far below lexical
+retrieval's 93.
 
 ⚠️ **One question stays open in the field's favour.** Every retrieval test was
 CUED. Whether the right memory arrives **unasked** is untested, and it is the
@@ -136,9 +138,9 @@ it is shown to filter something these gates cannot.
 
 The segue — Mati bringing up something related on its own — works from the
 memories the turn already retrieved by their words, not from the field path,
-because the field path performs at chance and would offer near-random
-connections. Surfacing still happens once, before judgement, and the segue
-never runs a search of its own.
+because the field path is barely above chance (0.036 against 0.009) and would
+offer near-random connections. Surfacing still happens once, before judgement,
+and the segue never runs a search of its own.
 
 ## How every number here was established
 
@@ -146,8 +148,9 @@ never runs a search of its own.
 |---|---|
 | field 0.036 / lexical 0.838 / chance 0.009 | 111 cued retrievals on a validated harness, against a shuffled-cue floor |
 | the static tail | two meanings against a floor of shufflings of the same words |
-| field not load-bearing for factoring | the solver scored the same with the field disabled |
+| field not load-bearing for factoring | 275 period-finding trials: the field 33.1%, a random-phase control 25.5% (McNemar p = 0.005); about two thirds of runs reach the factors through the classical fallback |
 | ~98% additive composition | composition probes against a conjunctive target |
 
-Each is a preregistered run with its controls, not an impression formed while
-building.
+Each was measured against a control, not judged by impression. The harnesses
+and raw results are not part of this repository, so these figures are reported
+here rather than reproducible from it.

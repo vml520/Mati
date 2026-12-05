@@ -889,11 +889,10 @@ def _search_pass(query, k=5, db_path=None, sources=None, deep=False):
         except (sqlite3.Error, vault.Locked):
             pass          # a sealed or busy store must not lose the search
         except Exception as exc:
-            # ⚠️ A BLANKET `except: pass` HID THIS VERY BLOCK FAILING. The
-            # demotion referenced a constant that did not exist, raised
-            # NameError, and was swallowed — corrections looked applied and the
-            # ranking silently did not change. Programming errors are surfaced;
-            # only the two expected runtime conditions are absorbed.
+            # ⚠️ PROGRAMMING ERRORS PROPAGATE. Only the two expected runtime
+            # conditions above are absorbed; a blanket `except: pass` here
+            # would hide a broken demotion and leave the ranking silently
+            # unchanged.
             raise
 
     out.sort(key=lambda r: (-r["score"], -r.get("density", 0.0)))

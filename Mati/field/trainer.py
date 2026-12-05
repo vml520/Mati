@@ -464,7 +464,7 @@ def train_supervised_rtr(lm, qa_pairs, tokenizer=None,
     *dominant sink region only*. The other two sink regions evolve freely,
     preserving the basin differentiation that Layers 2+2b read.
 
-    Signal balance (Run 2):
+    Signal balance:
         Question imprint uses sup_imprint_strength (default 1.0) instead of
         imprint_strength (default 5.0) so the answer-pin signal dominates.
         The a/q ratio = (K_t · pin_steps / answer_steps) / (sup_imprint_strength
@@ -563,9 +563,9 @@ def train_supervised_rtr(lm, qa_pairs, tokenizer=None,
         triplet_ents       = []   # per pair: H of sink mass vector (after pair)
 
         # ── Structure-formation diagnostics ──────────────────────────────────
-        # These are the PRIMARY signals for the native-grow run.
-        # Run 2's fatal signature: flip_count_consec=0, contested_count=0,
-        # sink_occupancy collapsed to one sink (~100% on s0 or s1).
+        # These are the PRIMARY signals of structure forming. Failure looks
+        # like flip_count_consec=0, contested_count=0, and sink_occupancy
+        # collapsed to one sink (~100% on s0 or s1).
         #
         # flip_count_consec : argmax(triplet) changed between CONSECUTIVE
         #                     forward passes within the same pair's answer.

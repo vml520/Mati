@@ -399,9 +399,8 @@
     border: 0; display: none;
   }
   /* ── Avatar: Animated / Still frame / Off ──────────────────────────────
-     ⚠️ THE STILL FILLS THE DISC WITHOUT THE 44px TRICK. `tools/make-stills.sh`
-     already cropped the stage's fixed inset away when it captured, so the PNG
-     is edge-to-edge art. Applying the iframe's `100% + 44px` to it as well
+     ⚠️ THE STILL FILLS THE DISC WITHOUT THE 44px TRICK. The still images are
+     cropped to the stage when they are made, so the PNG is edge-to-edge art. Applying the iframe's `100% + 44px` to it as well
      would crop the art a second time. */
   #avatarStill {
     position: absolute; inset: 0; width: 100%; height: 100%;
@@ -2643,11 +2642,11 @@
     stillFor(avatar.dataset.clip || "idle");
   }
 
-  // ⚠️ KEYED BY STATE, NOT SCENE. `tools/make-stills.sh` writes one PNG per
-  // state for the same reason: `SCENE` is already one mapping and a second one
-  // here could drift from it. Two of the stills deliberately do NOT use the
-  // scene the animation uses — Pullback carries sleep z's and River has no
-  // axolotl in it, neither of which survives being frozen. See that script.
+  // ⚠️ KEYED BY STATE, NOT SCENE. There is one still PNG per state for the
+  // same reason: `SCENE` is already one mapping and a second one here could
+  // drift from it. Two of the stills deliberately do NOT use the scene the
+  // animation uses — Pullback carries sleep z's and River has no axolotl in
+  // it, neither of which survives being frozen.
   function stillFor(state) {
     if (avatarMode !== "still") return;
     const img = $("avatarStill");

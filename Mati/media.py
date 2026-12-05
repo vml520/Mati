@@ -122,17 +122,13 @@ _RATE = re.compile(
 # "play the movie theme" is about a film only if nothing more specific is
 # present, and `podcast` before `radio` because "radio documentary" is a show.
 KINDS = (
-    # ⚠️ "video" WAS MISSING, AND IT IS THE COMMONEST WORD OF THE SET. "play
-    # nasa videos" matched NO kind, so a named thing with no kind went to the
-    # radio and searched for a STATION called "nasa videos".
-    # ⚠️ THE SHELF NAMES ARE FILM WORDS TOO, and leaving them out meant "play
-    # some shorts" and "play some cartoons" never reached the film path at
-    # all — they matched no kind, so a named thing with no kind went to the
-    # RADIO and searched for a station called "cartoons".
+    # ⚠️ "video" IS A KIND, and the commonest word of the set. A named thing
+    # with no kind goes to the radio and is searched for as a STATION.
+    # ⚠️ THE SHELF NAMES ARE FILM WORDS TOO (shorts, cartoons, newsreels…),
+    # so they reach the film path rather than the radio.
     #
-    # ⚠️ TESTING `_find_film` DIRECTLY MAKES IT LOOK RIGHT. Calling the
-    # function bypasses `hears`, which is where the routing lives — the only
-    # reason this surfaced is that the live check went through the server.
+    # ⚠️ TEST THROUGH `hears`. Calling `_find_film` directly bypasses the
+    # routing, which lives in `hears`.
     ("film", re.compile(
         r"\b(movie|movies|film|films|video|videos|footage|clip|clips|"
         r"documentar(?:y|ies)|pel[ií]cula|pel[ií]culas|v[ií]deos?|cine|"
@@ -155,10 +151,7 @@ KINDS = (
 _GENRE = re.compile(
     r"\b(jazz|classical|ambient|lo-?fi|rock|metal|pop|blues|reggae|"
     r"electronic|techno|house|salsa|cumbia|ranchera|mariachi|folk|"
-    # ⚠️ `hip[- ]?hop`, not `hip-?hop`. People type it with a SPACE, and the
-    # hyphen-only form silently dropped the commonest spelling of one of the
-    # commonest genres — it still played, by falling through to `what`, so
-    # nothing looked broken.
+    # ⚠️ `hip[- ]?hop`: people type it with a space, a hyphen or neither.
     r"country|hip[- ]?hop|rap|soul|funk|punk|opera|baroque|bossa|"
     r"news|talk|sports)\b", re.I)
 
@@ -893,9 +886,8 @@ def _ask_instead(want, what_of="station"):
     a request Mati READ WRONG, and "I could not find a station for X" hands
     that back as the person's problem.
 
-    This matters more because the 3B classifies intent (`Mati/intent.py`): a
-    message can be labelled `play` on good evidence while the words after the
-    verb are not the name of anything. The right answer asks the one thing that
+    This matters more because a message can be heard as `play` on good
+    evidence while the words after the verb are not the name of anything. The right answer asks the one thing that
     would make the search work.
 
     ⚠️ IT NAMES WHAT IT DID NOT UNDERSTAND. "I do not know it" is no more use

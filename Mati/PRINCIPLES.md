@@ -87,7 +87,7 @@ nothing and loses the source on the way.
 
 ⚠️ **AND AN INSTRUCTION IS NOT A MECHANISM.** A prompt note saying the report is
 already on screen and must not be repeated does not stop the model repeating it,
-headline re-invented and all. What works is structural — `mati.turn` streams
+headline re-invented and all. What works is structural — `ollin.turn` streams
 the report through `on_chunk` and removes the trigger phrase from what the model
 is answering, so nothing is asking it for a report.
 
@@ -154,7 +154,7 @@ Mati does not record what it did not settle on.
 - `bridge.consolidate_reply()` — a reply deforms θ₀ only if the field settles
   coherently on it (`REPLY_GATE_MIN = 0.30`). Otherwise the ground state is
   restored and nothing is kept.
-- `mati.turn()` — an episode is written only above `EPISODE_GATE_MIN = 0.70`.
+- `ollin.turn()` — an episode is written only above `EPISODE_GATE_MIN = 0.70`.
   Unsettled turns leave no memory.
 - `study.study_one()` — reports `not_stuck` when a studied chunk does not
   retrieve itself, rather than claiming it was learned.

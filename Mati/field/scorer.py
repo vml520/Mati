@@ -10,7 +10,7 @@
 Reference overlap judgment.
 
 Pure functions: no field imports, no DB imports, no side effects.
-Called by chat_qa.py now; callable by Barrier output gate later.
+Called by `trainer.py`.
 
 Reference overlap: token-level F1 between generated token ids and
 the best-matching reference answer in the QA dataset.  UNK (id=0)

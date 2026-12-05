@@ -109,10 +109,9 @@ class LocalLLM:
             "options": {
                 "num_ctx": self.settings["num_ctx"],
                 "temperature": self.settings["temperature"],
-                # ⚠️ `reply_tokens()`, NOT the constant. It reads the person's
+                # ⚠️ `reply_tokens()`, NOT a fixed ceiling. It reads the person's
                 # choice at call time — see config.REPLY_LENGTHS. An explicit
-                # `max_tokens` still wins, which is how `intent.classify` asks
-                # for 8 and gets 8.
+                # `max_tokens` still wins.
                 "num_predict": max_tokens or C.reply_tokens(),
             },
         }
@@ -130,10 +129,9 @@ class LocalLLM:
             "options": {
                 "num_ctx": self.settings["num_ctx"],
                 "temperature": self.settings["temperature"],
-                # ⚠️ `reply_tokens()`, NOT the constant. It reads the person's
+                # ⚠️ `reply_tokens()`, NOT a fixed ceiling. It reads the person's
                 # choice at call time — see config.REPLY_LENGTHS. An explicit
-                # `max_tokens` still wins, which is how `intent.classify` asks
-                # for 8 and gets 8.
+                # `max_tokens` still wins.
                 "num_predict": max_tokens or C.reply_tokens(),
             },
         }
@@ -505,7 +503,8 @@ def make_llm(system_prompt, provider=None):
             return AnthropicLLM(system_prompt)
         raise ValueError(f"unknown provider {provider!r} "
                          "(use 'local' or 'anthropic')")
-    # The old environment switch, still honoured where nothing was chosen.
+    # The provider setting (`MATI_PROVIDER`, or `provider` in settings)
+    # applies when no model was chosen.
     if C.PROVIDER.lower() == "anthropic" and not C._settings().get(
             "model_choice"):
         return AnthropicLLM(system_prompt)

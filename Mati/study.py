@@ -215,7 +215,7 @@ def clean_text(text):
 
     ⚠️ CONTROL AND FORMAT CHARACTERS ARE NOT TEXT. A zero-width joiner or a
     bidi override is invisible on screen and present in the store — and
-    `FUTURE_collaborate.md` records why that matters beyond tidiness: hidden
+    that matters beyond tidiness: hidden
     characters are how instructions get smuggled past a reader who is only
     looking at what is visible.
 
@@ -235,7 +235,7 @@ def read_file(path):
 
     ⚠️ RICH FORMATS ARE CONVERTED, NOT READ. Read raw, an RTF is studied as
     its MARKUP — a large reference can be a third control words, and
-    `{\rtf1\ansi\cocoartf2822 \fonttbl\f0\fswiss` would go into the field as
+    `{\\rtf1\\ansi\\cocoartf2822 \\fonttbl\\f0\\fswiss` would go into the field as
     prose. Nothing would error: it would queue thousands of chunks and spend
     hours imprinting font tables, which is the worst shape of failure —
     confident, slow and wrong.

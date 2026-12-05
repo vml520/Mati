@@ -122,8 +122,8 @@ _DEFAULT_VAULT_PATH = VAULT_PATH
 # contains it, and the cost of changing it is their memories turning to
 # gibberish.
 #
-# ⚠️ READ ACCEPTS EVERY HISTORICAL SPELLING, WRITE USES ONE. A store sealed
-# under an older build must keep opening; `PREFIX` is what new writes get.
+# ⚠️ READ ACCEPTS EVERY SPELLING OF THE MARKER, WRITE USES ONE. `PREFIX` is
+# what new writes get; a body under any spelling in KNOWN_PREFIXES opens.
 PREFIX = "ollin1:"                    # marks an encrypted body — DO NOT RENAME
 KNOWN_PREFIXES = ("ollin1:", "olin1:", "mati1:")
 PBKDF2_ITERS = 600_000                 # for the recovery passphrase only
@@ -260,9 +260,9 @@ def _keychain_ids():
     ⭐ THE VAULT FILE RECORDS ITS OWN service/account, and this reads the
     record.
 
-    ⚠️ LEGACY INSTALLS KEEP WORKING. A vault written before per-install
-    accounts has `{"service": "mati-vault", "account": "data-key"}` in it, so
-    the record and the constants agree and nothing moves. A vault with no
+    ⚠️ A VAULT WITHOUT A PER-INSTALL ACCOUNT KEEPS WORKING. One that records
+    `{"service": "ollin-vault", "account": "data-key"}` agrees with the
+    constants, so nothing moves. A vault with no
     `keychain` block at all is passphrase-only and never reaches here.
     """
     try:

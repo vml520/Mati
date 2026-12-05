@@ -865,8 +865,7 @@ def round_and_polish(h: np.ndarray, J: np.ndarray, theta: np.ndarray,
     sweeps φ over [0, π) (φ and φ+π give the same partition up to a global
     flip), rounds at each, 1-opt polishes, and keeps the best.
 
-    Random-hyperplane rounding, in the Goemans–Williamson sense, adapted from
-    `winding_solver.py` in the original research code.
+    Random-hyperplane rounding, in the Goemans–Williamson sense.
 
     ⚠️ `n_angles=1` REPRODUCES THE OLD SINGLE-THRESHOLD READOUT EXACTLY, and
     every larger value takes the max over a superset that includes it. So this
@@ -1206,7 +1205,7 @@ class VirtualQC:
     def help(cls) -> str:
         """Developer-facing list of supported query patterns.
         Returned as a plain string — do NOT route this through solve()'s
-        explanation field or _broadcast_modules; it must never enter θ₀."""
+        explanation field or any imprint path; it must never enter θ₀."""
         return (
             "VirtualQC.solve() supported patterns:\n"
             "  Number theory / arithmetic:\n"
@@ -1847,7 +1846,7 @@ class VirtualQC:
 
             else:
                 # No dispatch matched — silent clean fail.
-                # Both fields None means chat's _broadcast_modules skips imprint;
+                # Both fields None means nothing is imprinted from this result;
                 # nothing enters θ₀. Do NOT return a usage-help string here —
                 # that laundered through imprint teaches the field to associate
                 # unknown queries with the literal help text (poison risk).

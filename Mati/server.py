@@ -1518,12 +1518,10 @@ class FieldService:
         # Mati does, so a false positive is audible and a false negative
         # costs one sentence.
         try:
-            # ⚠️ ONE DOOR. This called `dj.hears_request` directly, which made
-            # the MUSIC module the front door for all media and assumed music
-            # unless it spotted a video word — so "play a podcast about
-            # history" and "play radio from Mexico" both went to the Apple
-            # Music library. `media.hears` classifies first and routes second,
-            # and an unclear request is asked about rather than guessed.
+            # ⚠️ ONE DOOR. `media.hears` classifies first and routes second,
+            # so a podcast or a radio request never lands in the music
+            # library, and an unclear request is asked about rather than
+            # guessed.
             from . import media
             req = media.hears(text)
             if req:
@@ -1825,7 +1823,7 @@ class FieldService:
         # ⚠️ THE SHORT TIER, AND IT COMES FIRST: text handed over to be
         # imprinted later is settled within seconds, because the field being
         # behind the conversation is a different thing from the field being
-        # idle. A turn's own imprint cannot be deferred (see `mati.turn`), so
+        # idle. A turn's own imprint cannot be deferred (see `ollin.turn`), so
         # nothing is normally waiting here.
         #
         # Everything else — studying, dreaming, questions, inquiry — waits for
@@ -1940,16 +1938,12 @@ class FieldService:
                 kind, thunk = self.work.get(timeout=1.0)
             except queue.Empty:
                 # ⚠️ WRAPPED, AND THAT IS THE POINT. This branch sits outside
-                # the try/except that guards task execution below, so for most
-                # of this project's life ANY exception in the idle or sleep
-                # work propagated out of the `while` and killed this thread.
-                # It happened TWICE — `int(None)` in
-                # `deepen_shallow`, then a save racing `/sleep` — and both
-                # times `/health` went on reporting ready, awake and holding
-                # the field while Mati did no background work whatsoever: no
-                # reindexing, no deepening, no dreaming, no questions. The
-                # only tells were a stuck `queue_depth` and a reindex count
-                # that never moved.
+                # the try/except that guards task execution below. An
+                # exception in idle or sleep work must not leave the `while`
+                # and end this thread: a dead worker does no reindexing,
+                # deepening, dreaming or asking, while `/health` would still
+                # read ready and awake. `/health` reports `worker_alive` and
+                # `worker_silent_for` so a stopped worker is visible.
                 #
                 # A broken idle pass must cost one pass, not the worker.
                 try:

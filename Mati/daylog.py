@@ -69,9 +69,8 @@ def _db(db_path=None):
 def _conn(db_path=None):
     conn = sqlite3.connect(_db(db_path))
     conn.executescript(_DDL)
-    # ⚠️ `ref` was added after the table existed. ALTER … ADD COLUMN failing IS
-    # the success condition here; see `bridge._ensure_schema`, which learned
-    # this the expensive way.
+    # ⚠️ ALTER … ADD COLUMN failing means `ref` is already there, which is the
+    # usual case (as in `bridge._ensure_schema`).
     try:
         conn.execute(f"ALTER TABLE {TABLE} ADD COLUMN ref TEXT")
     except sqlite3.OperationalError as e:

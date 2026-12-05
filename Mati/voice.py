@@ -754,7 +754,7 @@ class ReplyFilter:
     spends on the previous sentence.
 
     Feeding everything then flushing produces the same result as `clean_reply`
-    on the whole text — `test_voice.py` checks that on every case it has.
+    on the whole text.
     """
 
     def __init__(self, user_text="", memories=None, drop=None,

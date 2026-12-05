@@ -1137,11 +1137,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
             parts.append(_ref)
             info["reference"] = True
         elif _enc.asks_about_lookup(user_text) and not _enc.connected():
-            # ⚠️ THE ASK IS RAISED HERE OR IT IS RAISED NOWHERE. Defining
-            # `ask_*_if_needed` and calling it from nothing is a mistake this
-            # project has already made once (`intent.py`, built and wired into
-            # nothing). This is the only place that knows a lookup was wanted
-            # and could not be served.
+            # ⚠️ THE ASK IS RAISED HERE AND NOWHERE ELSE: this is the only
+            # place that knows a lookup was wanted and could not be served.
             try:
                 from . import asks as _asks_e
                 _asks_e.ask_encyclopedia_if_needed()
@@ -1153,10 +1150,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
 
     try:
         from . import accountant as _acct
-        # ⚠️ `budget_intake`, NOT `intake`. `Mati/intake.py` is FILE intake and
-        # already exists — `library.catalogue` imports
-        # `ensure_priority` from it. ⚠️ A second module with the same
-        # name and overwrote it, which broke the library silently.
+        # ⚠️ `budget_intake`, NOT `intake`: `Mati/intake.py` is FILE intake,
+        # and `library.catalogue` imports `ensure_priority` from it.
         from . import budget_intake as _intake
         # ⚠️ THE WRITE PATH. A read block alone would recognise "set a grocery
         # budget of 400", answer it, and store nothing.

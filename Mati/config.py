@@ -123,8 +123,7 @@ LOCAL_TEMP    = 0.3
 # CPU) runs at roughly 7–10 tokens a second, so every token costs ~100–140 ms
 # and REPLY LENGTH IS THE LATENCY.
 #
-# ⚠️ NOT WHAT A TURN USES. The length a reply may reach is the person's choice,
-# `reply_tokens()` below. This fixed ceiling is not read by anything.
+# The length a reply may reach is the person's choice: `reply_tokens()` below.
 #
 # ⚠️ AN UNCAPPED REPLY (`num_predict = -2`, "fill the context window") IS AN
 # INSTRUCTION TO KEEP GOING, against which "be short" in the system prompt is
@@ -135,12 +134,6 @@ LOCAL_TEMP    = 0.3
 #     num_predict = 220  220 tok   31.6s   139 words
 #     num_predict = 160  160 tok   22.5s   118 words
 #
-# ⚠️ AND A CEILING IS NOT A KNIFE. `voice.ReplyFilter` releases only COMPLETED
-# sentences and holds the fragment back until `flush()`. Ollama reports
-# `done_reason: "length"` when the cap bit, so the fragment is DROPPED in that
-# case. The ceiling stops at the last whole sentence; it is not a knife.
-LOCAL_MAX_TOKENS = 260
-
 # ── Reply length, as a person's choice rather than a constant ────────────────
 #
 # The shipping app will run on any model, so the efficiency controls have to
@@ -317,30 +310,12 @@ NOTES_DB     = os.path.join(CACHE_DIR, 'mati_notes.db')
 # (server, terminal, tests, the ship build) imports this module first, which
 # is the only place that is true of.
 #
-# ⚠️⚠️ OPTIONAL BY DESIGN. `legacy_names.py` is the one module that still has
-# to name the pre-1.0 store, so the public build does not contain it — a first
-# release has no earlier install to migrate. The check is a FILE TEST rather
-# than `except ImportError`, because swallowing the exception would also
-# swallow a genuine error raised inside that module and turn "the migration is
-# broken" into "there is no migration", silently, on the one code path whose
-# job is not to lose somebody's memories.
-if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                               "legacy_names.py")):
-    from . import legacy_names as _legacy_names
-    _legacy_names.adopt(CACHE_DIR)
-
-# ⚠️ AFTER the legacy rename and BEFORE anything opens the store. The order
-# matters: an install with a pre-1.0 store must be renamed first, or seeding
-# would see no `mati_notes.db`, place the shipped memories, and leave the
-# person's real store sitting beside them under the old name.
-#
-# ⚠️ UNLIKE `legacy_names`, THIS ONE SHIPS — it is how a fresh install gets
-# anything at all to recall, so it is imported directly rather than file-tested.
+# Seeding places the shipped memories only when there is no store yet; it is
+# how a fresh install gets anything at all to recall.
 from . import first_run as _first_run
 _first_run.seed(CACHE_DIR)
 
 FIELD_SEED   = 42
-ENCODING_DIM = 8
 CONTEXT_LEN  = 8
 ANSWER_STEPS = 40
 MAX_RHO      = 0.05
@@ -509,20 +484,6 @@ CLARIFY_ON_CORRECTED = True
 # this cannot fire on material Mati has never got wrong. A fresh install has
 # no corrections and will not clarify at all until it has actually been wrong.
 CLARIFY_AFTER_CORRECTIONS = 5
-
-# Asking the 3B what an unrecognised turn MEANT. See `Mati/intent.py`.
-#
-# ⚠️ ON, BECAUSE THE ALTERNATIVE IS A LISTENER THAT NEEDS NEW TERMS ADDED FOR
-# EVER. The cost is not permanent — whatever the model answers is written to
-# `aliases`, so an unfamiliar phrasing costs one classification and is a string
-# lookup thereafter.
-INTENT_FROM_MODEL = True
-
-# Longer than this and a message is prose, not a command. ⚠️ A sixty-word
-# budget paragraph must not be answered by stopping a webradio, and asking a
-# model about prose invites the same error with more steps — so the cap is
-# applied before the call.
-INTENT_MAX_WORDS = 12
 
 # No cap on how many questions may be waiting. A cap would be arbitrary — the
 # thing that stops questions being intrusive is not how many exist but WHEN
