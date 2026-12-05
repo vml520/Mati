@@ -836,9 +836,59 @@ _SET_BUDGET = re.compile(
     r"\b(?:set|make|create|start|give me|put)\b[^.?!]{0,40}?\bbudget\b"
     r"|\bbudget\b[^.?!]{0,24}?\b(?:of|at|to|is)\b", re.I)
 
-_SPEND = re.compile(
-    r"\b(?:i\s+)?(?:spent|paid|bought|purchased|picked up)\b"
-    r"|\bthat (?:cost|was)\b|\bit cost\b", re.I)
+# ⚠️ WHOSE SPENDING, AND WHETHER IT WAS MONEY. "Spent", "paid" and "that was"
+# turn up in sentences that are not purchases ("I spent the morning repotting
+# the basil", "that was 5 minutes ago"), and in purchases that are someone
+# else's ("my sister paid $40"). So a spend needs:
+#   - the person's own verb — "I" or "we" right before it, or nothing at all
+#     ("Spent 40 at Safeway", "Just bought milk"); "that/it/this cost" and
+#     "that/it/this was" stand for a thing, not a person;
+#   - a MONEY amount after the verb (`_money_after`), not merely a number;
+#   - and, with no amount, a verb that only ever means money before Mati asks
+#     how much. "spent", "picked up" and "was" mean time, company or an
+#     opinion as often as money, so without an amount they are not heard.
+_OWN_SPEND = re.compile(
+    r"(?:^|[.!?;,:]\s*|\b(?:i|we)(?:['’]ve|['’]d| have| had| just| also"
+    r"| already| finally| only| actually)*\s+)(?:just\s+|also\s+|finally\s+)?"
+    r"(?P<verb>spent|paid|bought|purchased|picked up)\b", re.I)
+_THING_COST = re.compile(r"\b(?:that|it|this)\s+(?P<verb>cost|was)\b", re.I)
+_MONEY_ONLY = {"paid", "bought", "purchased", "cost"}
+
+# Idioms with a money verb and no money in them. Consulted only when the
+# sentence carries no amount, so "paid a visit to the vet, $80" still counts.
+_NOT_MONEY = re.compile(
+    r"\bpaid\s+(?:close\s+|no\s+|more\s+|little\s+|any\s+|much\s+)?attention\b"
+    r"|\bpaid\s+(?:\w+\s+)?(?:a\s+)?visit\b"
+    r"|\bpaid\s+(?:\w+\s+)?(?:respects|tribute|homage|the price|a compliment)\b"
+    r"|\bbought\s+(?:\w+\s+)?(?:into|time)\b", re.I)
+
+_NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?"
+# An amount that says it is money wherever it stands: "$40", "40 dollars",
+# "24.50".
+_MONEY_MARKED = re.compile(
+    rf"\$\s*(?P<a>{_NUM})"
+    rf"|\b(?P<b>{_NUM})\s*(?:dollars?|bucks?|usd)\b"
+    r"|(?<![\d.,$])\b(?P<c>\d+\.\d{2})\b(?![\d.])", re.I)
+# A bare number is money only right after spent/paid/cost and before a word
+# that ends a money phrase: "spent 40 at Safeway", "paid 12 for parking", "it
+# cost me 15". ⚠️ Not after "was" ("that was 6 this morning") or "picked up"
+# ("picked up 3 at the store").
+_MONEY_AFTER_VERB = re.compile(
+    r"(?:spent|paid|cost)\s+(?:(?:me|us|about|around|almost|nearly|over|"
+    rf"under|roughly|only)\s+)*(?P<a>{_NUM})"
+    r"(?=\s*(?:$|[.,;!?]|\b(?:at|on|for|today|tonight|yesterday|this|last|"
+    r"total|altogether|per|each|every)\b|\ba\s+(?:day|week|month|year)\b))",
+    re.I)
+
+
+def _money_after(t, start):
+    """The first MONEY amount at or after `start`, in cents, or None."""
+    hits = [m for m in (_MONEY_MARKED.search(t, start),
+                        _MONEY_AFTER_VERB.match(t, start)) if m]
+    if not hits:
+        return None
+    m = min(hits, key=lambda m: m.start())
+    return to_cents(next(g for g in m.groups() if g).replace(",", ""))
 
 _PERIOD = re.compile(r"\b(?:a|per|each|every)\s*(week|month)\b"
                      r"|\b(weekly|monthly)\b", re.I)
@@ -936,7 +986,7 @@ def hears_money(text_in):
         return None
 
     # ⚠️ "how much have I spent" IS A QUESTION, NOT A FAILED RECORDING. It
-    # contains "spent", so `_SPEND` matches it and finds no amount — and
+    # contains "I spent", so `_OWN_SPEND` matches it and finds no amount — and
     # without this Mati would offer to record a purchase in answer to a request
     # for a total. Same shape as `play` matching "What role did X play".
     if _ASKING_MONEY.search(t):
@@ -959,10 +1009,16 @@ def hears_money(text_in):
         return {"verb": "budget", "name": name, "cents": cents,
                 "period": period}
 
-    if _SPEND.search(t):
-        cents = _amount_cents(t)
-        if cents is None:
+    verbs = sorted(list(_OWN_SPEND.finditer(t)) + list(_THING_COST.finditer(t)),
+                   key=lambda m: m.start("verb"))
+    cents = next((c for c in (_money_after(t, m.start("verb")) for m in verbs)
+                  if c is not None), None)
+    if verbs and cents is None:
+        if (any(m.group("verb").lower() in _MONEY_ONLY for m in verbs)
+                and not _NOT_MONEY.search(t)):
             return {"verb": "unclear", "why": "how much", "kind": "spend"}
+        return None
+    if verbs:
         at = _AT.search(t)
         on = _ON.search(t)
         return {"verb": "spend", "cents": cents,
