@@ -722,7 +722,7 @@ def charter_chunks(db_path=None):
 # by name like anything else, and `charter_block()` still hands it over whole
 # when the subject is identity.
 _PRINCIPLES = ("always be faithful", "always be honest",
-               "always be considerate", "always choose harmony")
+               "always be just", "always choose harmony")
 
 
 def charter_principles(db_path=None):
