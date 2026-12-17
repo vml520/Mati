@@ -43,12 +43,16 @@ shufflings of the same words. There is a tail, and it is static.
 1  address_vector(user_text)          150-D address (the `feat` column)
 2  recall(addr)            → memories FIELD-addressed, top-k
 3  notes.search(...)                  LEXICAL — a separate block
-4  imprint_text(user_text)            the message settles into θ₀
-5  field_state(user_text)  → triplet, coherence   (snapshots + restores θ₀)
-6  parts[0] = state_block(triplet, coherence, memories)
-7  … report / world / weather / charter / draft / reference blocks …
-8  messages = history + system(context) + user
-9  think_while(stream_reply(messages))
+4  last_reading()          → triplet, coherence   (what the field last settled into)
+5  parts[0] = state_block(triplet, coherence, memories)
+6  … report / world / weather / charter / draft / reference blocks …
+7  messages = history + system(context) + user
+8  think_while(stream_reply(messages))
+   ── after the reply, one job on the worker ──
+9  imprint_text(user_text)            the message settles into θ₀
+10 field_state(user_text)  → triplet, coherence   (kept as the next reading)
+11 consolidate_reply(reply)           weighted by that coherence
+12 the episode                        every turn asked to be remembered
 ```
 
 ⚠️ **`think_while` yields chunks unchanged.** The field steps between chunks,
@@ -61,11 +65,13 @@ field contributes is text in the prompt, through exactly two doors:
 | surfaced memories | top-k items | **no** — in the block or absent |
 | `triplet` + `coherence` | **4 floats** | yes, and it is static |
 
-⚠️ **That second door also decides what is REMEMBERED.** An episode is written
-only when `coherence >= EPISODE_GATE_MIN`, which is why step 4 cannot be moved
-after the reply: without the imprint, the field has not settled on the
-message, the gate does not clear, and nothing is remembered. A narrow channel
-with a wide consequence.
+⚠️ **The imprint never moves apart from its reading.** Steps 9–12 run
+together, in that order, after the reply, so nobody waits for them. The
+reading a turn shows (step 4) is the one the field settled into after the
+turn before; recall cannot tell the difference, because it reads the frozen
+address space, which moves only at night. The episode stores the reading of
+the field that has learned its own turn, and nothing is gated on it: every
+turn asked to be remembered is kept.
 
 ⚠️ **`imprint_text` writes NOTHING to the notes database** — it deforms θ₀
 only, while `recall` searches the database. An imprinted text can never
@@ -115,12 +121,12 @@ which is why `/health` reports `code_stale`, `worker_alive` and
 **The barrier gates; it does not monitor.** It holds no rule — it lets input
 meet the substrate's own dynamics so that incoherent patterns fall apart — so
 the result that a field cannot hold a rule does not reach it. Today the job is
-done by two cheap gates rather than a second field:
+done cheaply rather than by a second field:
 
 - `admit.check`, at the single point where anything becomes a memory
   (`bridge.remember`), against named rules;
-- `consolidate_reply`, which imprints a reply only if the field settled
-  coherently on it, using a number the turn has already computed.
+- `consolidate_reply`, which weights a reply's imprint by how coherently the
+  field settled on it, using a number the turn has already computed.
 
 A barrier *field* would mean evolving a second field on every input, when
 field work is already the expensive part of a turn. It earns a place only if

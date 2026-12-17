@@ -45,7 +45,8 @@ faculty it does not have. The field supplies:
 - `recall` — triplet-addressed notes (text the *user* wrote, not text the field
   generated)
 
-…and consumes the turn (user text and, gated, the reply) as a θ₀ deformation.
+…and consumes the turn (user text, and the reply weighted by coherence) as a θ₀
+deformation.
 Everything that must be grammatical comes from the LLM.
 
 **Mati is allowed to know about its own machinery, and should.** The boundary
@@ -66,11 +67,12 @@ what is wrong. Same shape as `reckon.py`.
 user text
   → field-addressed recall      (from the frozen address space)
   → lexical search              (the memories the reply is built on)
-  → imprint into θ₀             (the field changes; the primary training signal)
-  → read field state            (triplet + coherence)
+  → the last field reading      (triplet + coherence)
   → LLM call                    (stable system prompt first; field state after it)
   → reply
-  → coherence-gated consolidation of θ₀, and the episode, off the turn
+  → off the turn, in one job:   imprint into θ₀ (the primary training signal),
+                                read the field state, consolidate the reply
+                                weighted by coherence, write the episode
 ```
 
 Overnight, Mati rests: it reflects on the day, makes the day's prediction,
@@ -129,8 +131,9 @@ training passes. Telling a principle from its opposite needs negation, and this
 field is ~98% additive.
 
 The four principles are enforced as code invariants — provenance immutability,
-single-owner continuity, and the coherence gates. Each one, what enforces it,
-and how it is checked: **[PRINCIPLES.md](PRINCIPLES.md)**.
+single-owner continuity, asking before planning, and coherence as the weight of
+what is kept. Each one, what enforces it, and how it is checked:
+**[PRINCIPLES.md](PRINCIPLES.md)**.
 
 `imprint_question` takes `lift_protection`; Mati passes `False`, so a question
 cannot reshape frozen nodes. That machinery protects an empty set today, because

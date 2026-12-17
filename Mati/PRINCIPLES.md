@@ -147,29 +147,46 @@ Checked by the test suite, including the handoff and waking again.
 **Why it needs enforcing at all:** writing a different field over Mati's own
 θ₀ — on quit, from a second process — produces no error and no sign afterwards.
 
-### Never exploit yourself → nothing unsettled is written
+### Never exploit yourself → always be just: more than the simplest solution
 
-Mati does not record what it did not settle on.
+In code, and in the charter, the principle has its positive form: **always be
+just**. A response considers more than the simplest solution. The simplest
+reading of a request leaves out what it depends on, so Mati asks for that
+rather than assume it.
 
-- `bridge.consolidate_reply()` — a reply deforms θ₀ only if the field settles
-  coherently on it (`REPLY_GATE_MIN = 0.30`). Otherwise the ground state is
-  restored and nothing is kept.
-- `ollin.turn()` — an episode is written only above `EPISODE_GATE_MIN = 0.70`.
-  Unsettled turns leave no memory.
-- `study.study_one()` — reports `not_stuck` when a studied chunk does not
-  retrieve itself, rather than claiming it was learned.
+- `Mati/planner.py`, through `projects` — a task's questions come before its
+  plan. The planner asks what the task depends on and plans only once the
+  situation is known.
+- `budget_intake.absorb()` is tried before `accountant.hears_money()` — the
+  one-name, one-amount reading misreads a budget with several parts.
+- `accountant` — a money verb with no amount is asked about, never assumed.
+- `study.study_one()` — checks whether a studied chunk retrieves itself, and
+  reports `not_stuck` when it does not, rather than taking "studied" for
+  "learned".
 
-**This is the most interpretive mapping of the four.** The gates are real and
-they are enforced, but reading them as "never exploit yourself" is a
-description after the fact rather than a design derived from the principle.
-Said plainly so nobody mistakes it for more than it is.
+**What this does not cover.** These are tasks, money and study. An ordinary
+answer is still the model's first reading: nothing in code makes it weigh a
+second one. Said plainly so nobody mistakes it for more than it is.
 
-### Always choose harmony → coherence is the criterion, and timing is part of it
+### Always choose harmony → coherence is the criterion, by day and in sleep, and timing is part of it
 
-The consolidation gate *is* this principle: of what could be kept, Mati keeps
-what the field settled on. Nothing external scores the language — the weight is
-the field's own output coherence (`bridge.consolidate_reply`, the §10.4
-field-native gate).
+Of everything Mati keeps, what the field settled on most cleanly shapes it most
+deeply. Nothing external scores the language — the weight is the field's own
+output coherence:
+
+- `bridge.consolidate_reply()` — a reply's imprint is weighted by how cleanly
+  the field settled on it (the §10.4 field-native weight).
+- **Introspection, in sleep** — `reflect.reflect()`, run by `consolidate()`
+  before the day's prediction. Mati talks to itself about the day: a remark is
+  imprinted, the field brings up what it resonates with, from any day, and
+  Mati answers its own remark with those memories in hand. Kept as its own
+  (`mine`), never as a lived episode.
+- **Consolidation, in sleep and idle** — `bridge.dream()`. The field evolves
+  from its own ground state and deepens what it settles into. At most once an
+  hour (`C.DREAM_EVERY_SECONDS`), and on through the night, since `rest()`
+  keeps the field.
+- `rest()` then promotes the day into the address space recall reads, once a
+  night.
 
 It also governs **when Mati speaks**, which is the only place it acts rather
 than responds (`Mati/schedule.py`):

@@ -212,20 +212,24 @@ in.
   it shows how settled Mati's memory is; it is there to be felt rather than
   read, and you can ignore it. On slower Macs the face starts as a still
   picture or switched off — *Settings → Avatar* changes that.
-- **The message box** at the bottom — *Say something*. Type, then press Return
-  or click the arrow.
+- **The message box** at the bottom. Type, then press Return or click the
+  arrow — or hold the space bar and talk, and let go to see your words in the
+  box. The first time, your browser asks to use the microphone and macOS asks
+  to allow speech recognition. Recognition runs on this Mac only.
 - **Mati's reply** appears in the middle of the window, a line at a time. Longer answers with
   a structure, such as the morning report, appear on a card that stays until
   you close it with **✕**.
 - **"Still thinking… please wait."** Replies are worked out on your own
   computer, so they take from about 20 seconds to a minute or more. Mati says
   something like "Let me think." straight away; the answer follows.
-- **What's playing.** When radio or a podcast is on, a small label shows what
-  is playing, with **Play**, **Pause** and **Stop** buttons under it.
+- **What's playing.** When radio, a podcast or your own music is on, a small
+  label shows what is playing, with **Play**, **Pause** and **Stop** buttons
+  under it. "Pause" and "Resume" work typed or said, for films too.
 - **Stations.** Ask for radio and the stations found appear in a list. Click
   one, or say "next station" or "the third one". **×** closes the list.
-- **Films.** Public-domain films from the Internet Archive play in their own
-  panel; **✕** closes it.
+- **Films.** Films from your media folders, and public-domain films from the
+  Internet Archive, play in a panel in the top corner and pick up where you
+  left off; **✕** closes it.
 - **"Memories are locked."** Shown only when Mati started without its key —
   nobody answered Touch ID, or your memories open only with a passphrase.
   Click **Use Touch ID** or **Try again**, or type your passphrase and click
@@ -241,8 +245,10 @@ the pointer is over the window; hold it over one to see its name.
 | **Show terminal** | adds the Terminal button (below). Off until you turn it on. |
 | **Notify me when Mati answers** | a notification when an answer arrives while you are looking at another window. |
 | **How much Mati says** | *Brief* (fastest, about 22 seconds), *Normal* (about 32) or *Thorough* (slowest). Shorter answers arrive sooner. |
-| **Speak answers aloud** | Mati reads its answers out loud, using your Mac's own voices, offline. |
-| **Speaking pace**, **Voice** | how fast, and which of your Mac's voices. |
+| **Speak answers aloud** | Mati reads its answers out loud. Lists, tables and code stay on the screen; when a reply is only one of those, Mati says what is there instead. |
+| **Speaking pace**, **Voice** | how fast, and which voice: one of your Mac's own, or a natural voice, Ximena or Leonel, on macOS 15 or later. A natural voice is downloaded once, when you pick it (about 75 MB); until then Mati speaks with your Mac's voices. |
+| **Add a voice** | a natural voice of your own, from a `.safetensors` voice file on this Mac. **Remove** deletes only the copy Mati keeps. |
+| **Media folders** | folders of your own films, music and recordings. Mati reads them when you ask and copies nothing. With no folders, **Samples** offers a Popeye cartoon and Mozart's Symphony No. 40 (about 885 MB, from the Internet Archive). |
 | **Name** | what Mati calls itself — anything you like. |
 | **Avatar** | *Animated*, *Still frame* or *Off*. |
 
@@ -253,6 +259,7 @@ the pointer is over the window; hold it over one to see its name.
 | **Sleep** | Mati rests: it tidies up the day's memories and dreams. It still answers if you talk to it. |
 | **Wake** | ends a sleep. |
 | **Restart Mati** | saves, then starts fresh. About two minutes before it answers again. |
+| **Your media** | find and play a film, song or recording from your media folders. |
 | **Encyclopedia — Check** | whether an offline encyclopedia is set up. See [Adding an encyclopedia](#adding-an-encyclopedia). |
 
 **Library** — what Mati has read, and what you give it to read.
@@ -282,9 +289,12 @@ start with:
 - "Good morning."
 - "What's the weather like?" — the first time, Mati asks which town you are in.
 - "Play some jazz." — then "next station", or "Stop the music."
+- "Play my music." or "Play a film." — from your media folders.
+- "Pause." … "Resume."
 - "Play a podcast about ancient Rome."
 - "Remind me to call the dentist tomorrow at 10am."
 - "How far is San Antonio from Austin?"
+- "Make my move to Mexico a project." — later, "Show me my projects."
 - "Give me the morning report."
 - "What did we talk about yesterday?"
 
@@ -314,7 +324,7 @@ Mati ever sent anywhere that was actually about you. So the lookup talks to a
 server on this computer, the address is checked against loopback on every
 single request, and a search for anything at all adds no row to the tables
 below. Setting it up means installing `kiwix-serve` and downloading a `.zim`
-file yourself — subject builds are small, around 56 MB for mathematics — and
+file yourself — subject builds are small, under 60 MB for mathematics — and
 Mati ships neither.
 
 **On its own, without being asked** — one thing, and you can turn it off:
@@ -331,8 +341,10 @@ Mati ships neither.
 | a radio station | `radio-browser.info` | what you asked to hear, and a country |
 | a place or directions | `overpass-api.de`, Apple MapKit | the place name you asked about |
 | a podcast | `gpodder.net` | the search words |
-| something to read | `archive.org` | the search words |
+| something to read or watch | `archive.org` | the search words |
 | local deals | `backflipp.wishabi.com` | a postal code and what you are shopping for |
+| a natural voice, when you pick one | `github.com`, `huggingface.co` | nothing but the request: a one-time download of pinned, checksummed files |
+| the media samples, when you click **Get** | `archive.org` | nothing but the request: a one-time download |
 
 Every one of those carries the same fixed header — `Mati/0.1 (personal
 assistant)` — with no machine identifier and nothing unique to you. It is one
@@ -392,14 +404,14 @@ your wifi and Mati works exactly the same.
 
 ### Its principles are code, not vibes
 
-Mati has four principles — never betray yourself, never deceive yourself,
-never exploit yourself, always choose harmony — and they are enforced by
-program logic you can read, not by a disposition we hope the model has.
+Mati has four principles — always be faithful, always be honest, always be
+just, always choose harmony — and they are enforced by program logic you can
+read, not by a disposition we hope the model has.
 
 Concretely: it cannot present something it read as something it experienced,
 because provenance is written once and never rewritten. It cannot lose your
 memories to a second process, because exactly one thing may hold the field at a
-time. It does not record what it did not settle on.
+time. Before it plans a task, it asks about what the task depends on.
 
 The principles are not held in the field — a phase field can hold a shape, not
 a rule. [How the principles are handled in code](PRINCIPLES.md) shows each one,
