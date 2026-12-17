@@ -377,6 +377,25 @@ def say(held):
     return "\n".join(out)
 
 
+def spoken(held):
+    from .speech import count_words
+    if not held or not held.get("items"):
+        return ""
+    n = len(held["items"])
+    what = "Your budget so far"
+    if held.get("label"):
+        what += f" for {held['label']}"
+    bits = [f"{count_words(n)} item{'' if n == 1 else 's'}"]
+    total = total_cents(held)
+    if total is not None:
+        bits.append(f"{_money(total)} over the span")
+    out = f"{what} is on the screen: {', '.join(bits)}."
+    gaps = missing(held)
+    if gaps:
+        out += f" I still need {gaps[0]}."
+    return out
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     text = " ".join(argv)

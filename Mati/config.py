@@ -324,13 +324,12 @@ ETA_DECOHERE = 0.005
 
 # ── Coupling ──────────────────────────────────────────────────────────────────
 # User turns imprint at full strength: user interaction is the PRIMARY training
-# signal. The reply imprints only if the field
-# settled coherently — the §10.4 field-native gate, not an external scorer.
+# signal. The reply imprints weighted by how coherently the field settled on
+# it — the §10.4 field-native weight, not an external scorer.
 IMPRINT_PASSES   = 3
 IMPRINT_STRENGTH = 5.0
 IMPRINT_STEPS    = 80
 
-REPLY_GATE_MIN   = 0.30   # min coherence before a reply deforms θ₀ at all
 REPLY_ALPHA      = 0.05   # lm_alpha_gs used when consolidating a reply
 
 RECALL_K         = 4      # notes surfaced per turn by triplet resonance
@@ -364,11 +363,6 @@ RECALL_K         = 4      # notes surfaced per turn by triplet resonance
 # too, so old `feat` vectors were computed over a different span and land in a
 # different space. A FULL reindex is mandatory after any change.
 TRIPLET_CAP      = 64
-
-# Episodic memory: record an episode only when the field actually settled.
-# Consolidation is selective — unsettled turns leave no memory. Also keeps the
-# ~1s/token imprint cost off the average turn.
-EPISODE_GATE_MIN = 0.70
 
 # Retrieval: minimum cosine similarity for an episode to surface at all.
 # Trajectory features discriminate token surface, so unrelated text still scores
@@ -530,7 +524,7 @@ PINNED_SELFTALK = 30
 #
 # ⚠️ A BOOK AND THE CHARTER ARE DIFFERENT PROBLEMS. The charter needed a small
 # dose: a few thousand words of Mati's own text arriving into a cold, empty
-# field pushed settling coherence below the 0.700 gate on every turn. A book is
+# field pushed settling coherence down on every turn. A book is
 # the opposite case — varied material arriving into a store that already holds
 # conversation — and takes a bigger one.
 #

@@ -1,22 +1,17 @@
 """
-Every turn's coherence, whether it was kept or not.
+Every turn's coherence, and the reply's.
 
-⚠️ WITHOUT THIS THE GATE CANNOT BE TUNED. An episode is written only when
-`coherence >= EPISODE_GATE_MIN` (0.7). A turn that misses the gate leaves **no
-trace at all** — no row, no counter, nothing. And coherence is not stored on
-the episodes that do pass, so even the passing side is invisible afterwards.
+Nothing is gated: every turn becomes an episode and every reply is
+consolidated. This records one row per turn — when, the coherence, whether an
+episode was asked for (`kept`), the reply's coherence, and a HASH of the text —
+so how the field takes turns stays a distribution anyone can read. `gate` is
+NULL.
 
-So "is 0.7 the right threshold" cannot be answered from the store. Not hard to
-answer — impossible. There is no record of what was rejected, or by how much
-it missed.
+The hash rather than the text because the point is a distribution, not a
+transcript, and a second plaintext copy of every conversation is a poor trade
+for a histogram.
 
-This records one row per turn: when, the coherence, whether it cleared, and a
-HASH of the text. The hash rather than the text because the point is a
-distribution, not a transcript, and a second plaintext copy of every
-conversation is a poor trade for a histogram.
-
-Changes no behaviour. The gate decides exactly what it would decide without
-this; this only writes down what it decided and on what number.
+Changes no behaviour; it only writes down the numbers.
 """
 
 from __future__ import annotations
@@ -84,7 +79,7 @@ def record(coherence, kept, gate, reply_coh=None, consolidated=None,
                 f"consolidated, n_words, reply_words, reply_sents, text_hash) "
                 f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (bridge._now(), float(coherence), int(bool(kept)),
-                 float(gate),
+                 float(gate) if gate is not None else None,
                  float(reply_coh) if reply_coh is not None else None,
                  int(bool(consolidated)) if consolidated is not None else None,
                  len((text or "").split()), len(rp.split()), n_sent, h))
@@ -138,8 +133,7 @@ def summary(db_path=None):
     out = {"n": n, "kept": sum(k for _c, k in rows),
            "min": vals[0], "max": vals[-1],
            "median": pct(0.5), "p10": pct(0.10), "p90": pct(0.90)}
-    # What each candidate threshold WOULD have kept. This is the whole point:
-    # the current gate's effect is only legible against the alternatives.
+    # What each candidate threshold would keep: the distribution, as cut-offs.
     out["reply"] = _reply_stats(db_path)
     out["would_keep"] = {
         f"{t:.2f}": sum(1 for v in vals if v >= t)

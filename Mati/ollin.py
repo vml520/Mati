@@ -5,8 +5,8 @@ Mati — one end-to-end turn.
     python -m Mati.ollin --dry-run "..."      # field only, no API call
 
 Turn shape (see README):
-    imprint user turn -> read field state -> triplet-addressed recall
-    -> LLM reply -> coherence-gated consolidation
+    triplet-addressed recall -> LLM reply -> imprint user turn
+    -> read field state -> coherence-weighted consolidation -> episode
 """
 
 import argparse
@@ -144,43 +144,6 @@ _COMPOSED_ELSEWHERE = ("My memory lives on\nthe person's own machine; my words "
                        "internet, and every word is still time they wait.")
 
 
-
-def _voice(text, speak):
-    """Say a composed reply aloud, if the person asked to be spoken to.
-
-    ⚠️ CANNED REPLIES ARE MATI'S OWN WORDS AND MUST BE SPOKEN TOO. The speech
-    call sits near the END of `turn()`, and every code-composed answer returns
-    BEFORE it — the replay, an answered question, a media request. Without
-    this, the replies Mati is SUREST of, the ones it wrote itself rather than
-    asked a model for, would be the only ones it never said out loud.
-
-    ⚠️ Emitted, never prompted. This speaks text that is already composed; it
-    does not route anything through the model.
-    """
-    if not speak or not text:
-        return
-    try:
-        from . import speech as _sp
-        _sp.say(text)
-    except Exception:
-        pass
-
-
-
-def _voice_stream(text, on_start=None):
-    """Queue one already-filtered sentence. True if the voice took it.
-
-    ⚠️ THE RETURN VALUE IS LOad-BEARING. False means the voice is off or
-    unavailable, and the caller must then show the text itself — a sentence
-    handed to a queue that never runs is a sentence the person never sees.
-    """
-    try:
-        from . import speech as _sp
-        return bool(_sp.enqueue(text, on_start=on_start))
-    except Exception:
-        return False
-
-
 def _person_name(db_path=None):
     """The person's name from the profile, or None. ⚠️ For the register only.
 
@@ -290,6 +253,25 @@ def _verbatim_of(asked, said, who=None):
     if said:
         out.append(f"I said: {' '.join(said.split())}")
     return "\n".join(out) or None
+
+
+def settle_turn(lm, tok, user_text):
+    out = {}
+    t = time.time()
+    try:
+        bridge.imprint_text(lm, tok, user_text)
+        out['imprinted'] = True
+    except bridge.TooShortToImprint as e:
+        out['imprinted'] = False
+        out['imprint_skipped'] = str(e)
+    t_imprint = time.time() - t
+    t = time.time()
+    triplet, coherence = bridge.field_state(lm, tok, user_text)
+    bridge.set_reading(lm, triplet, coherence)
+    out.update(triplet=list(triplet), coherence=coherence,
+               after_seconds={"imprint": round(t_imprint, 3),
+                              "field_state": round(time.time() - t, 3)})
+    return out
 
 
 def record_episode(lm, tok, user_text, triplet, coherence, memories,
@@ -411,7 +393,7 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
          oriented=False, speaker=None,
          on_chunk=None, episode_sink=None, prev_episode_id=None,
          prev_challenged=False, session="default", exchange=None,
-         speak=False):
+         speak=False, opener=""):
     """
     Run one full turn. Returns (reply, info).
 
@@ -429,6 +411,11 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     """
     history = list(history or [])
     info = {}
+    _vo = None
+    if speak:
+        from . import speech as _spv
+        _vo = _spv.Reply()
+        on_chunk = _vo.wrap(on_chunk)
     # ⚠️ THE SAFEGUARDS THIS MODEL GETS, from `model_settings` — carried by the
     # client that speaks. Every check below follows these switches, and the
     # turn works whichever are on. A client with no settings (a test's stub)
@@ -468,8 +455,16 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
                     _dl0.append(_dl0.MATI, _said)
                 except Exception:
                     pass
-                _voice(_said, speak)
                 return _said, info
+            try:
+                from . import projects as _pj0
+                if _pj0.lapse():
+                    info["project_question_lapsed"] = True
+            except Exception:
+                pass
+            _gone = _asks.lapse()
+            if _gone:
+                info["question_lapsed"] = _gone
     except Exception as e:
         print(f"  [asks] skipped: {e!r}", file=sys.stderr)
 
@@ -497,10 +492,11 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
             # a second "say that again" would replay the replay.
             try:
                 _dl.append(_dl.THEM, user_text)
+                if opener:
+                    _dl.append(_dl.MATI, opener, note=_dl.OPENER)
                 _dl.append(_dl.MATI, again, note="replay")
             except Exception:
                 pass
-            _voice(again, speak)
             return again, info
     except Exception as e:
         print(f"  [replay] skipped: {e!r}", file=sys.stderr)
@@ -634,12 +630,17 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     if remember:
         try:
             from . import projects as _pj
-            _proj_said, _proj_only, _proj = _pj.act(user_text, session=session,
+            from . import desk as _dk
+            _own = _dk.strip(user_text)
+            _proj_said, _proj_only, _proj = _pj.act(_own, session=session,
                                                      history=history)
             if _proj is not None and not _proj_said:
-                _where_said = _pj.where_we_are(_proj)
+                _where_said = _pj.where_once(_proj, session)
             if _proj is not None:
                 info["project"] = _proj["id"]
+            if (_vo is not None and _proj is not None and _proj_said
+                    and _proj_said == _pj.view(_proj)):
+                _vo.record(_proj_said, _pj.spoken(_proj))
         except _vault.Locked:
             pass
         except Exception as e:                          # noqa: BLE001
@@ -654,28 +655,21 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     info['memories_locked'] = locked
     info['settling'] = round(stale / total, 3) if total else 0.0
 
-    # 2. Now the turn deforms θ₀ — the primary training signal, not reverted.
-    #    The field is changed by having been spoken to.
+    # 2. The field learns this turn after the reply, not before it (step 5).
+    #    The turn shows the reading the field last settled into. Recall cannot
+    #    tell the difference: it reads the pinned address space, which moves
+    #    only at night.
     #
-    # ⚠️ THIS CANNOT BE DEFERRED, though it is a large part of the wait.
-    # `field_state` produces `coherence`, and step 6 writes an episode ONLY
-    # when `coherence >= EPISODE_GATE_MIN`. Deferring the imprint leaves the
-    # field in its pre-turn state, the gate does not clear, and MATI STOPS
-    # FORMING MEMORIES ALTOGETHER — silently, while looking faster.
-    #
-    # The imprint is not overhead before the reply. It is what makes the turn
-    # something the field can have an opinion about.
-    try:
-        with _stages.time("imprint"):
-            bridge.imprint_text(lm, tok, user_text)
-        info['imprinted'] = True
-    except bridge.TooShortToImprint as e:
-        info['imprinted'] = False
-        info['imprint_skipped'] = str(e)
-
+    # ⚠️ THE IMPRINT NEVER MOVES ALONE. The imprint, its reading, the reply's
+    # imprint and the episode run together in one job, in that order
+    # (`settle_turn`, step 5), so an episode never stores the reading of a
+    # field that had not learned its turn.
     # 3. Read the state it settled into.
-    with _stages.time("field_state"):
-        triplet, coherence = bridge.field_state(lm, tok, user_text)
+    reading = bridge.last_reading(lm)
+    if reading is None:
+        with _stages.time("field_state"):
+            reading = bridge.field_state(lm, tok, user_text)
+    triplet, coherence = reading
     # ⚠️ Everything between here and `context = [...]` is block building —
     # recall blocks, computed blocks, the charter. Timed as one stage because
     # that is the unit worth knowing about.
@@ -705,9 +699,9 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     ]
 
     if verbose:
-        print(f"  [field] basin=({triplet[0]:.4f}, {triplet[1]:.4f}, "
-              f"{triplet[2]:.4f})  coherence={coherence:.4f}  "
-              f"recalled={len(memories)}", file=sys.stderr)
+        print(f"  [field] last reading basin=({triplet[0]:.4f}, "
+              f"{triplet[1]:.4f}, {triplet[2]:.4f})  coherence={coherence:.4f}"
+              f"  recalled={len(memories)}", file=sys.stderr)
 
     # 3b. Logic/arithmetic is COMPUTED, not guessed. Small models are confidently
     #     wrong at this; the engine is deterministic. Routing is deliberately
@@ -740,6 +734,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         # They are asking; Mati's own questions wait. Not dropped — the topic
         # is plainly live, so it will come round again.
         waiting = [w for w in waiting if w["kind"] != schedule.QUESTION]
+    _due_reminders = [w for w in waiting if w["kind"] == schedule.REMINDER]
+    waiting = [w for w in waiting if w["kind"] != schedule.REMINDER]
 
     # 4. LLM call. Volatile field state goes in `messages`, after the cached
     #    system prefix — never inside `system`.
@@ -940,44 +936,68 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         print(f"  [continuity] skipped: {e!r}", file=sys.stderr)
     # ⚠️ WHAT WAS SAID EARLIER TODAY, which the episode record may not hold.
     # Mati should remember better than a person does, so it needs a record it
-    # can refer to even when the day's exchanges never reached the field. An
-    # episode is only written when settling coherence clears EPISODE_GATE_MIN,
-    # so some exchanges happened that the episode store does not have; the day
-    # log does.
+    # can refer to before the day's exchanges reach the field. Every turn
+    # becomes an episode, but after the reply, so the last few exchanges may
+    # not be in the store yet (or a locked vault kept them out); the day log
+    # has them at once.
     #
     # ⚠️ LABELLED AS LIVED, AND THE OPPOSITE LABEL IS A REAL FAILURE. Calling
-    # this "not memory" — on the reasoning that lines which have not cleared
-    # the episode gate must not wear a memory's label — makes Mati find the
-    # previous night's conversation and say it did not have it. The gate
-    # measures whether the FIELD settled, not whether the conversation
-    # happened — see `daylog.block`.
+    # this "not memory" — on the reasoning that lines which are not episodes
+    # yet must not wear a memory's label — makes Mati find the previous
+    # night's conversation and say it did not have it — see `daylog.block`.
     #
     # ⚠️ AND IT SEARCHES A WEEK, NOT TODAY, or last night's transcript would
     # never be queried at all.
     try:
         from . import daylog as _dlb
-        _today_block = _dlb.block(user_text)
+        _first = not history
+        _today_block = _dlb.block(
+            user_text, recent_k=_dlb.THREAD_EXCHANGES if _first else 0)
         if _today_block:
             parts.append(_today_block)
             info["what_we_said"] = True
+            if _first:
+                info["day_recalled"] = True
     except Exception as e:
         print(f"  [daylog] skipped: {e!r}", file=sys.stderr)
+    try:
+        from . import desk as _desk
+        _desk_block, _desk_item = _desk.block(user_text, session=session)
+        if _desk_block:
+            parts.append(_desk_block)
+            info["desk"] = _desk_item["id"]
+    except Exception as e:
+        print(f"  [desk] skipped: {e!r}", file=sys.stderr)
 
     try:
         from . import report as _report
 
         if _report.asks_for_report(user_text):
-            _r = _report.text()
+            _r = _report.show()
             if _r:
                 _report_text = _r
                 info["report_shown"] = True
+                if _vo is not None:
+                    _vo.record(_r, _report.spoken(_r))
                 parts.append(
-                    "<computed>\nI have just shown my morning report, in full "
-                    "and word for word. It is already on screen. Do not "
-                    "repeat it, summarise it or add to it.\n</computed>")
+                    "<computed>\nI have just shown my morning report, word "
+                    "for word. It is already on screen. Do not repeat it, "
+                    "summarise it or add to it.\n</computed>")
+            else:
+                _report_text = _report.NOT_YET
     except Exception as e:                              # noqa: BLE001
         if verbose:
             print(f"  [report] skipped: {e}", file=sys.stderr)
+
+    _reminders_said, _reminder_ids = "", []
+    try:
+        if _due_reminders:
+            _still = set(schedule.due_among([r["id"] for r in _due_reminders]))
+            _say = [r for r in _due_reminders if r["id"] in _still]
+            _reminders_said = schedule.reminder_lines(_say)
+            _reminder_ids = [r["id"] for r in _say] if _reminders_said else []
+    except Exception as e:
+        print(f"  [reminders] skipped: {e!r}", file=sys.stderr)
 
     # ⚠️ THE SHELF, WHEN ASKED ABOUT THE SHELF. Without it "what have you read"
     # is answered from whatever lexical search returns, which is passages OF
@@ -1110,14 +1130,15 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     # ⚠️ AIMS THE ADVICE; IT DOES NOT HOLD IT. The model is told the next
     # step and what is settled, but a 3B's checklist prior beats context —
     # the guard handed to `ReplyFilter` below is what removes re-advice.
-    if _proj is not None and not _proj_only:
-        try:
-            from . import projects as _pj
+    try:
+        from . import projects as _pj
+        if _proj is not None and not _proj_only:
             parts.append(_pj.prompt_block(_proj))
-            _proj_guard = _pj.guard(_proj, user_text)
-        except Exception as e:                          # noqa: BLE001
-            if verbose:
-                print(f"  [projects] block skipped: {e!r}", file=sys.stderr)
+        _proj_guard = _pj.reply_guard(
+            None if _proj_only else _proj, user_text)
+    except Exception as e:
+        if verbose:
+            print(f"  [projects] block skipped: {e!r}", file=sys.stderr)
 
     # An encyclopedia entry, when one was explicitly asked for.
     #
@@ -1170,6 +1191,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
             _money_said = _intake.say(_held) or ""
             if _money_said:
                 info["budget_intake"] = True
+                if _vo is not None:
+                    _vo.record(_money_said, _intake.spoken(_held))
         _money_req = None if _held is not None else _acct.hears_money(user_text)
         if _money_req:
             _money_said = _acct.act(_money_req)
@@ -1269,6 +1292,7 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         _asked = _report.without_request(user_text) or user_text
     messages.append({"role": "user", "content": _asked})
     if llm is None:
+        info.update(settle_turn(lm, tok, user_text))
         return None, info                      # --dry-run
 
     # The field keeps running while the words form — it is doing the work with
@@ -1276,6 +1300,12 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     # provider can't stream.
     t_work = time.time()
     steps_taken = 0
+    try:
+        coherence_before = float(lm.output_coherence(lm.mf.get_all_states()))
+    except Exception:
+        coherence_before = None
+    if _reminders_said and on_chunk is not None:
+        on_chunk(_reminders_said + "\n\n")
     # The <field_state> block is private, and the system prompt's instruction
     # not to quote it does not hold on a 3B — see `voice`. Filtering happens on
     # the way out, so what the user sees, what θ₀ consolidates, and what the
@@ -1387,6 +1417,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         pieces = []
         _think = {}
         _llm_t0 = time.time()
+        if _vo is not None:
+            _vo.begin_model()
         for chunk in bridge.think_while(lm, llm.stream_reply(messages),
                                         stats=_think):
             steps_taken = _think.get("steps", 0)   # what the field actually did
@@ -1407,8 +1439,6 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
                 # rendering and outlives no request — not here.
                 if on_chunk is not None:
                     on_chunk(shown)
-                if speak and _voice_stream(shown):
-                    info["spoke_streaming"] = True
                 # ⚠️ SPOKEN AS IT IS SHOWN, which is the whole fix for the
                 # lag. Speaking only at the end meant the voice started after
                 # the text had finished arriving — on a 30s reply, half a
@@ -1438,6 +1468,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
             pieces.append(tail)
             if on_chunk is not None:
                 on_chunk(tail)
+        if _vo is not None:
+            _vo.end_model()
         reply, resp = "".join(pieces), None
 
         # Mati asked for a memory instead of answering. `ReplyFilter` held the
@@ -1468,6 +1500,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
             clean = voice.ReplyFilter(user_text, memories=_surfaced_count(),
                                   drop=_proj_guard, safeguards=_sg_model)
             pieces = []
+            if _vo is not None:
+                _vo.begin_model()
             for chunk in bridge.think_while(lm, llm.stream_reply(messages),
                                             stats=_think):
                 steps_taken = _think.get("steps", steps_taken)
@@ -1481,6 +1515,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
                 pieces.append(tail)
                 if on_chunk is not None:
                     on_chunk(tail)
+            if _vo is not None:
+                _vo.end_model()
             reply = "".join(pieces)
             # ⚠️ A TURN MUST NEVER RENDER AS NOTHING. The first pass is held
             # back entirely when Mati asks for a memory, so if the second pass
@@ -1500,6 +1536,10 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         reply = voice.clean_reply(reply, user_text, _person_name(),
                                   memories=_surfaced_count(),
                                   safeguards=_sg_model)
+        if _vo is not None:
+            _vo.begin_model()
+            _vo.hear(LATER.sub("", reply))
+            _vo.end_model()
 
     # ⚠️ THE TRANSCRIPT MUST MATCH THE SCREEN. The report was streamed above
     # but the model's `reply` knows nothing about it, so without this the
@@ -1531,6 +1571,13 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         reply = _money_said + "\n\n" + (reply or "")
     if _report_text and not info.get("report_only"):
         reply = _report_text + "\n\n" + (reply or "")
+    if _reminders_said:
+        reply = _reminders_said + "\n\n" + (reply or "")
+        try:
+            schedule.mark_delivered(_reminder_ids, session=session)
+            info["reminders_said"] = len(_reminder_ids)
+        except Exception as e:
+            print(f"  [reminders] not marked: {e!r}", file=sys.stderr)
 
     info['usage'] = _usage(resp)
     # ⚠️ THE POINT OF ALL THIS. Rides back with the reply so the breakdown is
@@ -1544,13 +1591,14 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     work = {
         "seconds": time.time() - t_work,
         "field_steps": steps_taken,
-        "coherence_before": coherence,
+        "coherence_before": coherence_before,
         "coherence_after": coherence_after,
     }
     info['work'] = work
     if verbose:
+        _c0 = "—" if coherence_before is None else f"{coherence_before:.4f}"
         print(f"  [field] worked {work['seconds']:.0f}s, {steps_taken} steps "
-              f"while answering; coherence {coherence:.4f} → "
+              f"while answering; coherence {_c0} → "
               f"{coherence_after:.4f}", file=sys.stderr)
 
     if waiting and reply:
@@ -1630,6 +1678,8 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     try:
         from . import daylog as _dlog
         _dlog.append(_dlog.THEM, remembered_text)
+        if opener:
+            _dlog.append(_dlog.MATI, opener, note=_dlog.OPENER)
         _dlog.append(_dlog.MATI, shown or reply)
     except Exception:
         pass
@@ -1647,8 +1697,7 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         # ⚠️ A PROJECT QUESTION FIRST: it is about what was JUST said ("I
         # have all the paperwork ready"), and the morning report keeps.
         # Advice is logged as said; whether it came to anything is the
-        # person's to confirm. A halted multi-step task with no project is
-        # offered one, once.
+        # person's to confirm.
         if remember and not info.get("answered_ask"):
             try:
                 from . import projects as _pj2
@@ -1661,28 +1710,29 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
                         info["advice_logged"] = _pj2.record_advice(
                             _pp, _generated)
                     _pj2.notice(_pj2.state(_pp["id"]), user_text)
-                else:
-                    _pj2.offer_if_halted(user_text, history, session=session)
             except Exception as e:                      # noqa: BLE001
                 if verbose:
                     print(f"  [projects] after-reply skipped: {e!r}",
                           file=sys.stderr)
+        if not info.get("report_shown"):
+            _asks2.ask_report_if_needed()
         _q = _asks2.pending()
         if _q and not info.get("answered_ask"):
-            _line = "\n\n" + _q["question"]
-            reply = (reply or "") + _line
-            if shown:
-                shown = shown + _line
-            if on_chunk is not None:
-                on_chunk(_line)
-            info["asked"] = _q["kind"]
+            if _q["question"] not in (reply or ""):
+                _line = "\n\n" + _q["question"]
+                reply = (reply or "") + _line
+                if shown:
+                    shown = shown + _line
+                if on_chunk is not None:
+                    on_chunk(_line)
+                info["asked"] = _q["kind"]
+            _asks2.mark_shown()
     except Exception:
         pass
 
-    # ⚠️ OUT LOUD, AFTER PARKING, SO MATI SAYS WHAT IT SHOWS. `_park_later`
-    # can still add or defer a question above; speaking before it would read a
-    # reply the person never sees. Off unless `voice_on` is set, and
-    # `speech.say` is detached and cannot raise into a turn — see that module.
+    # ⚠️ NOTHING IS SPOKEN HERE: the voice heard each piece as it was shown
+    # (`speech.Reply`, hooked at the top of `turn`), the question added above
+    # included. What is left is the one question that belongs to this moment.
     # ⚠️ ONLY A TURN A PERSON ASKED FOR MAY MAKE NOISE, and `speak` defaults
     # to False so a new caller is silent until it says otherwise. Speaking
     # unconditionally from inside `turn()` would make EVERY caller speak — a
@@ -1698,13 +1748,7 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         # false would skip everything below it — consolidation and the episode
         # write — so silencing the voice would silently stop Mati forming
         # memories.
-        #
-        # ⚠️ AND ONLY IF STREAMING DID NOT ALREADY SAY IT. The sentences were
-        # spoken as they arrived; saying the whole reply again here would read
-        # it out twice.
-        if speak and info.get("spoke_streaming"):
-            pass
-        elif speak and not _sp.say(shown or reply):
+        if speak and not _sp.wanted():
             # ⚠️ PHASE 3: THE MOMENT MATI WOULD HAVE SPOKEN is the only
             # moment this question makes sense. Asked once ever, never again
             # if declined — `voice_asked` is what stops it nagging.
@@ -1721,48 +1765,46 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     except Exception:
         pass
 
-    # 5. The reply deforms θ₀ only if the field settles coherently on it.
-    consolidated, reply_coh = bridge.consolidate_reply(lm, tok, reply)
-    info.update(consolidated=consolidated, reply_coherence=reply_coh)
-    if verbose:
-        mark = "consolidated" if consolidated else "not consolidated"
-        print(f"  [field] reply {mark} (coherence={reply_coh:.4f}, "
-              f"gate={C.REPLY_GATE_MIN})", file=sys.stderr)
+    # 5. After the reply, in one job, in this order: the field learns the turn
+    #    and is read (`settle_turn`), and the reply deforms θ₀ weighted by how
+    #    settled the field is on it.
+    # 6. Episodic memory — Mati narrates its own state and imprints it. Every
+    #    turn asked to be remembered becomes one. Nothing from the LLM is ever
+    #    written here.
+    # The server runs this job on its worker, so nobody waits for it. The gate
+    # log keeps every turn's coherence and the reply's; nothing is gated.
+    def _after(do_reindex=episode_sink is None, should_stop=None,
+               _reply=reply, _work=work, _deferred=bool(info.get("deferred"))):
+        out = settle_turn(lm, tok, user_text)
+        consolidated, reply_coh = bridge.consolidate_reply(lm, tok, _reply)
+        out.update(consolidated=consolidated, reply_coherence=reply_coh)
+        if verbose:
+            print(f"  [field] took the turn: basin=("
+                  + ", ".join(f"{x:.4f}" for x in out["triplet"])
+                  + f")  coherence={out['coherence']:.4f}; reply "
+                  + ("consolidated" if consolidated else "too short to keep")
+                  + f" (coherence={reply_coh:.4f})", file=sys.stderr)
+        try:
+            gatelog.record(out["coherence"], bool(remember), None,
+                           reply_coh=reply_coh, consolidated=consolidated,
+                           text=remembered_text, reply=_reply)
+        except Exception:
+            pass
+        if remember:
+            out.update(record_episode(
+                lm, tok, user_text, out["triplet"], out["coherence"],
+                memories, consolidated, _reply, _work,
+                do_reindex=do_reindex, verbose=verbose, speaker=speaker,
+                should_stop=should_stop, corrects=corrects,
+                wrong_reply=wrong_reply, rechecked=rechecked,
+                exchange=exchange, deferred=_deferred) or {})
+        return out
 
-    # 6. Episodic memory — Mati narrates its own state and imprints it.
-    #    Selective by design: an episode is recorded only when the field
-    #    actually settled. Unsettled turns leave no memory, which keeps the
-    #    ~1s/token imprint cost off most turns and matches how consolidation
-    #    works in biology. Nothing from the LLM is ever written here.
-    # ⚠️ WRITE DOWN WHAT THE GATE DECIDED, pass or fail. Without a record of
-    # what was refused, and by how much it missed, "is 0.7 the right
-    # threshold" is not hard to answer, it is impossible. This changes no
-    # behaviour; it only makes the decision observable.
-    try:
-        gatelog.record(coherence, coherence >= C.EPISODE_GATE_MIN,
-                       C.EPISODE_GATE_MIN, reply_coh=reply_coh,
-                       consolidated=consolidated, text=remembered_text,
-                       reply=reply)
-    except Exception:
-        pass
-    if remember and coherence >= C.EPISODE_GATE_MIN:
-        def _write(do_reindex=episode_sink is None, should_stop=None):
-            return record_episode(lm, tok, user_text, triplet, coherence,
-                                  memories, consolidated, reply, work,
-                                  do_reindex=do_reindex, verbose=verbose,
-                                  speaker=speaker,
-                                  should_stop=should_stop,
-                                  corrects=corrects, wrong_reply=wrong_reply,
-                                  rechecked=rechecked, exchange=exchange,
-                                  deferred=bool(info.get("deferred")))
-        if episode_sink is not None:
-            episode_sink(_write)            # the caller decides when; not now
-            info['episode_deferred'] = True
-        else:
-            info.update(_write())
-    elif verbose and remember:
-        print(f"  [memory] not recorded (coherence {coherence:.4f} < "
-              f"{C.EPISODE_GATE_MIN})", file=sys.stderr)
+    if episode_sink is not None:
+        episode_sink(_after)
+        info['episode_deferred'] = True
+    else:
+        info.update(_after())
 
     return shown, info
 

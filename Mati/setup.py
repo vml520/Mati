@@ -297,13 +297,18 @@ def choose_place():
     print("  Mati can tell you the weather. To do that it has to ask a")
     print("  weather service about a place — the ONLY thing in Mati that")
     print("  goes out to the internet on your behalf.\n")
+    print("  The same place sets when Mati's morning starts: an hour before")
+    print("  sunrise there, worked out on this Mac with nothing sent.\n")
     print("  A town or city is enough. It is rounded to about a kilometre")
     print("  before it is saved, kept out of the field so it can be deleted,")
     print("  and never sent with anything else. Press return to skip.\n")
 
+    from . import sun
+
     name = ask("Roughly where are you? (town or city, optional)")
     if not name:
-        print("  Skipped — Mati will say it doesn't know rather than guess.\n")
+        print("  Skipped — Mati will say it doesn't know the weather rather")
+        print(f"  than guess, and its morning starts at {sun.FALLBACK:%H:%M}.\n")
         return None
     try:
         hits = weather.find_place(name)
@@ -338,7 +343,9 @@ def choose_place():
     print(f"\n  Weather for {label}.")
     print(f"  Saved as {p.get('latitude')}, {p.get('longitude')} — about a")
     print(f"  kilometre, in {p.get('units')} units. Remove it any time with")
-    print("  `/weather forget`.\n")
+    print("  `/weather forget`.")
+    print(f"  Mornings start an hour before sunrise there — "
+          f"{sun.morning_at():%H:%M} today.\n")
     return label
 
 
@@ -365,12 +372,16 @@ def check_encyclopedia():
         print(f"  Offline encyclopedia: {len(st['zims'])} file(s), "
               f"{mb:.0f} MB. Mati can search these without going online.\n")
         return True
+    try:
+        os.makedirs(st["zim_dir"], exist_ok=True)
+    except OSError:
+        pass
     print("  Offline encyclopedia: not set up, and optional.")
     print("  Mati can search Wikipedia offline if you install `kiwix-serve`")
     print(f"  and drop a .zim file in {st['zim_dir']}.")
-    print("  Subject builds are small — mathematics 56 MB, physics 51 MB —")
-    print("  and nothing goes online once a file is there. `/encyclopedia`")
-    print("  in the terminal shows what is missing at any time.\n")
+    print("  Subject builds are small — mathematics is under 60 MB — and")
+    print("  nothing goes online once a file is there. In the window,")
+    print("  Commands → Encyclopedia shows what is missing at any time.\n")
     return False
 
 

@@ -73,6 +73,23 @@ def clear():
         pass
 
 
+def mark_shown():
+    got = pending()
+    if got and not got.get("shown"):
+        try:
+            C.save_settings(**{KEY: dict(got, shown=True)})
+        except Exception:
+            pass
+
+
+def lapse():
+    got = pending()
+    if not got or not got.get("shown"):
+        return None
+    clear()
+    return got["kind"]
+
+
 def answer(text_in):
     """Try to read this message as the answer. Returns a reply, or None.
 
@@ -245,9 +262,9 @@ def _encyclopedia(text):
     if _said_yes(text):
         _C.save_settings(encyclopedia_wanted=True)
         return ("Good. Two things, both one-off: install kiwix-serve, and put "
-                "a .zim file in my encyclopedias folder — `/encyclopedia` in "
-                "the terminal shows you where and what is missing. The "
-                "subject builds are small; mathematics is 56 MB. Nothing "
+                "a .zim file in my encyclopedias folder — Encyclopedia, under "
+                "Commands, shows you where it is and what is missing. The "
+                "subject builds are small; mathematics is under 60 MB. Nothing "
                 "about it goes online once it is there.")
     if _declined(text):
         _C.save_settings(encyclopedia_wanted=False)
@@ -263,6 +280,28 @@ def _project(text):
     carries only its wording."""
     from . import projects
     return projects.confirm(text)
+
+
+@handler("report")
+def _report(text):
+    from . import report
+    if report.asks_for_report(text):
+        return report.show() or report.NOT_YET
+    clear()
+    return None
+
+
+def ask_report_if_needed():
+    from . import report
+    got = pending()
+    if got and got.get("kind") == "report":
+        clear()
+    if not report.should_offer():
+        return False
+    if raise_("report", report.OFFER):
+        report.mark(offered=True)
+        return True
+    return False
 
 
 def ask_encyclopedia_if_needed():

@@ -341,6 +341,7 @@ class FieldService:
         # `last_activity` is moved by the worker too, so it cannot answer "how
         # long since anyone talked to me". This one is set ONLY by a real turn.
         self.last_turn = time.time()
+        self._stirred_on = None
         self.stats = {"turns": 0, "episodes": 0, "reindexed": 0,
                       "last_reindex": None}
         self._stop = threading.Event()
@@ -1329,6 +1330,7 @@ class FieldService:
         try:
             with self.field():
                 _t, coherence = bridge.field_state(self.lm, self.tok, "waking")
+                bridge.set_reading(self.lm, _t, coherence)
         except Exception as e:                 # never let waking fail on this
             if self.verbose:
                 print(f"  [mati] orientation field read failed: {e}",
@@ -1390,6 +1392,22 @@ class FieldService:
         with self._sessions_lock:
             return list(self.sessions.get(session_id, []))
 
+    def _said_in_code(self, session_id, text, said, remember, on_chunk, t0,
+                      info, ref=None):
+        if on_chunk:
+            on_chunk(said)
+        self.append_history(session_id, text, said)
+        if remember:
+            try:
+                from . import daylog
+                daylog.append(daylog.THEM, text, ref=ref)
+                daylog.append(daylog.MATI, said)
+            except Exception:
+                pass
+        self.last_turn = time.time()
+        self.stats["turns"] = self.stats.get("turns", 0) + 1
+        return said, dict(info, seconds=round(time.time() - t0, 2))
+
     def append_history(self, session_id, user_text, reply):
         with self._sessions_lock:
             h = self.sessions.setdefault(session_id, [])
@@ -1446,9 +1464,8 @@ class FieldService:
     def _remember_action(self, session_id, asked, said):
         """An action Mati took is a lived moment, and is recorded as one.
 
-        ⚠️ It skips the coherence gate deliberately: the gate decides whether
-        a REPLY settled the field well enough to keep, and an action did not
-        come from the field at all. What happened, happened.
+        ⚠️ It skips the field's reading deliberately: an action did not come
+        from the field at all. What happened, happened.
         """
         try:
             from . import ollin as _O
@@ -1479,14 +1496,35 @@ class FieldService:
         activity.log(activity.INTERRUPTED, f"after {ex.cut_at} words")
         return interruption.summarise(ex)
 
-    def chat(self, session_id, text, on_chunk=None, remember=True):
+    def chat(self, session_id, text, on_chunk=None, remember=True, film=None):
         """Run one turn. Blocks until the reply is complete; episode deferred."""
         self._require_awake()
         self.last_activity = time.time()
         t0 = time.time()
         # "Stop asking me questions" has to take effect on the turn it is said,
         # not after the next sleep — so it is read here, before anything else.
-        switched = schedule.reads_ask_control(text)
+        held, plain = None, text
+        try:
+            from . import desk
+            text, held = desk.take(text, session_id, keep=remember)
+            plain = desk.strip(text)
+            if held is not None and not plain:
+                return self._said_in_code(session_id, text, desk.ack(held),
+                                          remember, on_chunk, t0,
+                                          {"action": "desk",
+                                           "desk": held["id"],
+                                           "words": held["words"]},
+                                          ref=f"desk:{held['id']}")
+            if held is None and desk.done_request(text) and desk.items():
+                n = desk.done()
+                if len(text.split()) <= 12:
+                    return self._said_in_code(
+                        session_id, text, "All right — I've cleared "
+                        + ("it" if n == 1 else "them") + " from my desk.",
+                        remember, on_chunk, t0, {"action": "desk_done"})
+        except Exception as e:
+            print(f"  [desk] skipped: {e!r}", file=sys.stderr)
+        switched = schedule.reads_ask_control(plain)
         if switched and self.verbose:
             print(f"  [ask] questions turned {switched} by the person",
                   file=sys.stderr)
@@ -1523,13 +1561,16 @@ class FieldService:
             # library, and an unclear request is asked about rather than
             # guessed.
             from . import media
-            req = media.hears(text)
+            req = media.hears(plain)
+            if req and req.get("verb") in ("pause", "resume"):
+                req["film"] = film if isinstance(film, dict) else None
             if req:
                 said = media.answer(req)
                 # A film answers with a URL for the page to play, not a launch.
-                play_video = play_reel = None
+                play_video = play_reel = film_do = None
                 if isinstance(said, dict):
                     play_video = said.get("play_video")
+                    film_do = said.get("film")
                     # ⚠️ A LIST, AND THE PAGE LOOPS IT MUTED. Silent-era
                     # shorts are meant to run WHILE the radio does.
                     play_reel = said.get("play_reel")
@@ -1565,6 +1606,8 @@ class FieldService:
                         info["play_video"] = play_video
                     if play_reel:
                         info["play_reel"] = play_reel
+                    if film_do:
+                        info["film"] = film_do
                     return said, info
         except Exception as e:                          # noqa: BLE001
             if self.verbose:
@@ -1574,7 +1617,7 @@ class FieldService:
         try:
             from . import smalltalk, rapport
             opener = smalltalk.opening(
-                text, fast=bool(rapport.is_fixed(text)))
+                plain, fast=bool(rapport.is_fixed(plain)))
         except Exception as e:                          # noqa: BLE001
             if self.verbose:
                 print(f"  [smalltalk] skipped: {e}", file=sys.stderr)
@@ -1641,7 +1684,7 @@ class FieldService:
                                session=session_id,
                                oriented=self.orientation is not None,
                                speaker=self._speaker.get(session_id),
-                               exchange=ex)
+                               exchange=ex, opener=opener)
 
         # ⚠️ A COMPLETED REPLY CLOSES THE EXCHANGE. Without this the session
         # would accumulate parts forever and every later turn would be filed as
@@ -1649,6 +1692,8 @@ class FieldService:
         if reply is not None:
             self.append_history(session_id, text, reply)
             self._pending.pop(session_id, None)
+        if opener and reply:
+            reply = f"{opener}\n\n{reply}"
         self.last_challenged[session_id] = bool(info.get("challenging"))
         self.stats["turns"] += 1
         self.last_turn = time.time()          # the person is here
@@ -1720,8 +1765,29 @@ class FieldService:
 
     _idle_after_cache = (0.0, 0.0)
 
+    def _morning_at(self, now):
+        from . import sun
+        return sun.morning_at(now.date())
+
     def _maybe_keep_schedule(self):
-        """Wake before the day usually starts; rest after it usually ends."""
+        """Wake in the morning (before sunrise where the place is known); rest
+        after the day usually ends."""
+        now = datetime.now().astimezone()
+        try:
+            morning = self._morning_at(now)
+        except Exception:
+            morning = None
+        today = now.date()
+        if (morning is not None and now >= morning
+                and getattr(self, "_stirred_on", None) != today):
+            self._stirred_on = today
+            if self.asleep:
+                self.wake()
+                return True
+            if self.slow:
+                self.slow = False
+                activity.log(activity.STIR, "morning")
+                return True
         try:
             from . import rhythm
             sched = rhythm.daily_schedule()
@@ -1729,26 +1795,52 @@ class FieldService:
             return False
         if not sched:
             return False              # no pattern; nothing to honour
-        now = datetime.now()
         hour = now.hour + now.minute / 60.0
-        wake, rest = sched["wake_hour"], sched["sleep_hour"]
-        # Ready BEFORE the app opens, not when it does.
-        daytime = (wake - 0.5) <= hour < rest
-        if self.asleep and daytime:
-            self.wake()
-            return True
-        # ⚠️ THE MORNING BRANCH ONLY KNEW ABOUT `asleep`. Now that a night is a
-        # rest rather than a handoff, Mati arrives at morning SLOW, not
-        # asleep — so without this the schedule could put it to rest at night
-        # and never bring it back.
-        if self.slow and daytime:
-            self.slow = False
-            activity.log(activity.STIR, "morning")
-            return True
+        daytime = (morning is None or now >= morning) and hour < sched["sleep_hour"]
         if not self.asleep and not self.slow and not daytime:
             self.rest()               # keep the field, consolidate, dream
             return True
         return False
+
+    def _maybe_morning_report(self):
+        if self.asleep or self.lm is None:
+            return False
+        if _vault_state() is False:
+            return False
+        try:
+            from . import report
+            now = datetime.now().astimezone()
+            if now < self._morning_at(now) or report.made_on(now.date()):
+                return False
+            if getattr(self, "_report_empty_on", None) == now.date():
+                return False
+            with self.field():
+                st = report.make(self.lm, self.tok, now=now, service=self)
+        except Exception as e:
+            activity.log(activity.REPORT, f"FAILED: {type(e).__name__}: {e}")
+            print(f"  [report] failed: {e!r}", file=sys.stderr)
+            return False
+        if not st:
+            self._report_empty_on = now.date()
+        activity.log(activity.REPORT,
+                     "made" if st else "nothing to report")
+        if self.verbose:
+            print(f"  [report] morning report {'made' if st else 'empty'}",
+                  file=sys.stderr)
+        return bool(st)
+
+    def _morning_health(self):
+        try:
+            from . import report
+            now = datetime.now().astimezone()
+            st = report.state() or {}
+            return {"starts": self._morning_at(now).isoformat(timespec="minutes"),
+                    "report_made": st.get("made"),
+                    "offered": st.get("offered"), "shown": st.get("shown"),
+                    "declined": st.get("declined")}
+        except Exception as e:
+            return {"error": repr(e)}
+
 
     def _idle_after(self):
         """How long a silence means this person has gone. Learned, cached."""
@@ -1796,6 +1888,7 @@ class FieldService:
                 # speculative work — declining "may I think while you are
                 # away" must not silently cancel something they asked for.
                 self._maybe_keep_schedule()
+                self._maybe_morning_report()
                 self._maybe_announce()
                 return
         except Exception:
@@ -1811,6 +1904,7 @@ class FieldService:
         # Mati to sleep mid-conversation. When the days settle, it starts
         # working with no further change.
         self._maybe_keep_schedule()
+        self._maybe_morning_report()
         self._maybe_announce()
         # ⚠️ HERE, NOT IN THE IDLE BLOCK BELOW, AND NOT GATED ON `slow`.
         # Placed after `_maybe_deepen` first, it sat behind a 45-minute idle
@@ -1823,8 +1917,8 @@ class FieldService:
         # ⚠️ THE SHORT TIER, AND IT COMES FIRST: text handed over to be
         # imprinted later is settled within seconds, because the field being
         # behind the conversation is a different thing from the field being
-        # idle. A turn's own imprint cannot be deferred (see `ollin.turn`), so
-        # nothing is normally waiting here.
+        # idle. A turn's own imprint runs in its episode job on the worker (see
+        # `ollin.settle_turn`), not here, so nothing is normally waiting.
         #
         # Everything else — studying, dreaming, questions, inquiry — waits for
         # the long tier below. Catching up beats acquiring.
@@ -1980,16 +2074,22 @@ class FieldService:
                 if not isinstance(info, dict):
                     info = {"episode_id": info[0]} if (
                         isinstance(info, tuple) and info) else {}
+                fresh = {}
                 if kind == "episode":
-                    self.stats["episodes"] += 1
+                    if info.get("episode_id"):
+                        self.stats["episodes"] += 1
                     # Remember which episode this was, so that if the NEXT turn
                     # is a correction it knows what it is correcting.
                     sid, nid = getattr(thunk, "session", None), info.get("episode_id")
                     if sid and nid:
                         self.last_episode[sid] = nid
+                    if info.get("coherence") is not None:
+                        fresh = dict(basin=list(info.get("triplet", [])),
+                                     coherence=info["coherence"],
+                                     signal=sig.encode(info["coherence"]))
                 self.telemetry.publish(stage="idle", worker_done=kind,
                                        episode_id=info.get("episode_id"),
-                                       queue_depth=self.work.qsize())
+                                       queue_depth=self.work.qsize(), **fresh)
             except Exception as e:                  # a worker crash must not
                 self.telemetry.publish(             # take the server with it
                     stage="idle", worker_error=f"{type(e).__name__}: {e}")
@@ -2587,6 +2687,7 @@ class FieldService:
             "last_worker_error": self.last_worker_error,
             "waiting_to_say": len(schedule.pending(include_held=True)),
             "when": schedule.sense_line(),
+            "morning": self._morning_health(),
             # ⚠️ NOT `.locked()` — RLock does not have it, and the field
             # lock became an RLock to stop the worker deadlocking on itself.
             # `_waiting` already counts threads BLOCKED on the field, which is
@@ -2816,6 +2917,62 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
+    _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+    def _serve_media_file(self, fid):
+        from . import local_media
+        site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if site and site not in ("same-origin", "none"):
+            return self._json({"error": "refused"}, 403)
+        path = local_media.path_for(fid)
+        if not path:
+            return self._json({"error": "not found"}, 404)
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return self._json({"error": "not found"}, 404)
+        start, end, status = 0, size - 1, 200
+        rng = (self.headers.get("Range") or "").strip()
+        if rng:
+            m = self._RANGE.match(rng)
+            a, b = (m.group(1), m.group(2)) if m else ("", "")
+            if m and a:
+                start = int(a)
+                end = min(int(b), size - 1) if b else size - 1
+            elif m and b:
+                start = max(0, size - int(b))
+            if not m or (not a and not b) or start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            status = 206
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", local_media.content_type(path))
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            with open(path, "rb") as fh:
+                fh.seek(start)
+                left = length
+                while left > 0:
+                    chunk = fh.read(min(262144, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except OSError:
+            self.close_connection = True
+
     def _refuses_foreign(self):
         """Answer 403 and return True when the request is not this app's.
 
@@ -2951,13 +3108,18 @@ class Handler(BaseHTTPRequestHandler):
             # different set per install and per language; a fixed list would
             # offer voices that are not there.
             try:
-                from . import speech as _sp
-                return self._json({"voices": _sp.voices()})
+                from . import speech as _sp, natural_voice as _nv
+                ok = _nv.supported()[0]
+                return self._json({"voices": _sp.voices(),
+                                   "natural": _nv.voices() if ok else [],
+                                   "natural_state": _nv.state(),
+                                   "natural_said": _nv.describe(),
+                                   "default": _sp.default_voice()})
             except Exception as e:                           # noqa: BLE001
                 return self._json({"voices": [], "error": str(e)})
         if path == "/settings":
             # ⚠️ THE APP-VISIBLE SETTINGS ONLY. Not the field tunables —
-            # gate thresholds, imprint strength and reindex cadence are
+            # imprint strength and reindex cadence are
             # measured and load-bearing, not preferences.
             try:
                 from . import config as _c
@@ -3026,6 +3188,23 @@ class Handler(BaseHTTPRequestHandler):
                 })
             except Exception as e:                           # noqa: BLE001
                 return self._json({"stations": [], "error": str(e)})
+        if path.startswith("/media/file/"):
+            return self._serve_media_file(path[len("/media/file/"):])
+        if path == "/media/folders":
+            try:
+                from . import local_media
+                return self._json(local_media.summary())
+            except Exception as e:
+                return self._json({"folders": [], "error": str(e)})
+        if path == "/media/files":
+            try:
+                import urllib.parse as _up
+                from . import local_media
+                q = (_up.parse_qs(_up.urlsplit(self.path).query)
+                     .get("q", [""])[0])
+                return self._json({"files": local_media.listing(q or None)})
+            except Exception as e:
+                return self._json({"files": [], "error": str(e)})
         if path == "/playing":
             try:
                 from . import media
@@ -3071,6 +3250,17 @@ class Handler(BaseHTTPRequestHandler):
         if self._refuses_foreign():
             return
         path = self.path.split("?")[0].rstrip("/") or "/"
+        if path == "/voice/add":
+            from . import natural_voice as _nv
+            if int(self.headers.get("Content-Length") or 0) > _nv.MAX_VOICE_BYTES * 4 // 3 + 4096:
+                self.close_connection = True
+                return self._json({"ok": False, "said": "That file is far larger than a voice file."}, 413)
+        if path == "/listen":
+            from . import dictation as _dict
+            if int(self.headers.get("Content-Length") or 0) > _dict.MAX_BYTES * 4 // 3 + 4096:
+                self.close_connection = True
+                return self._json({"error": "That recording is longer than two minutes.",
+                                   "code": "long"}, 413)
         body = self._body()
         if body is None:
             return self._json({"error": "invalid JSON"}, 400)
@@ -3252,10 +3442,62 @@ class Handler(BaseHTTPRequestHandler):
                 _c.save_settings(model_choice=f"local:{svc._local_name()}")
                 svc.switch_model()
             return self._json({"forgotten": cid})
+        if path == "/model/trash":
+            from . import model_trash as _mt
+            name = str((body or {}).get("name") or "")
+            name = name[len("local:"):] if name.startswith("local:") else name
+            try:
+                ok, said, freed = _mt.trash(name)
+            except Exception as e:
+                return self._json({"ok": False, "said": str(e)}, 500)
+            return self._json({"ok": ok, "said": said, "bytes": freed},
+                              200 if ok else 400)
         if path == "/voice/sample":
-            from . import speech as _sp
+            from . import speech as _sp, natural_voice as _nv
             name = str((body or {}).get("voice") or "")
-            return self._json({"playing": _sp.sample(name)})
+            out = {"playing": _sp.sample(name)}
+            if name.startswith(_nv.PREFIX):
+                out.update(natural_state=_nv.state(), said=_nv.describe())
+            return self._json(out)
+        if path == "/voice/add":
+            import base64 as _b64
+            import binascii as _ba
+            from . import natural_voice as _nv
+            body = body or {}
+            try:
+                data = _b64.b64decode(str(body.get("data") or ""), validate=True)
+            except (_ba.Error, ValueError):
+                return self._json({"ok": False, "said": "That file did not arrive whole."}, 400)
+            ok, said, vid = _nv.add_voice(str(body.get("name") or ""), data)
+            return self._json({"ok": ok, "said": said, "id": vid,
+                               "natural": _nv.voices()}, 200 if ok else 400)
+        if path == "/listen/start":
+            try:
+                from . import speech as _sp
+                _sp.drain()
+            except Exception:
+                pass
+            return self._json({"ok": True})
+        if path == "/listen":
+            import base64 as _b64
+            import binascii as _ba
+            from . import dictation as _dict
+            body = body or {}
+            try:
+                audio = _b64.b64decode(str(body.get("audio") or ""), validate=True)
+            except (_ba.Error, ValueError):
+                return self._json({"error": "That recording did not arrive whole.",
+                                   "code": "format"}, 400)
+            got = _dict.transcribe(audio, str(body.get("locale") or "en-US"))
+            return self._json(got, 200 if "text" in got else 422)
+        if path == "/voice/remove":
+            from . import natural_voice as _nv, config as _c
+            vid = str((body or {}).get("id") or "")
+            ok, said = _nv.remove_voice(vid)
+            if ok and _c._settings().get("voice_name") == vid:
+                _c.save_settings(voice_name="")
+            return self._json({"ok": ok, "said": said, "natural": _nv.voices()},
+                              200 if ok else 400)
         if path == "/library/read":
             # ⚠️ READS A PATH ON THE USER'S MACHINE. Loopback-only, but the
             # route still refuses what it cannot read as plain text rather
@@ -3413,6 +3655,58 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"title": title, "archived": n})
             except Exception as e:                           # noqa: BLE001
                 return self._json({"error": str(e)}, 500)
+        if path == "/media/folders":
+            from . import local_media
+            body = body or {}
+            said, ok = "", True
+            try:
+                if body.get("choose"):
+                    got, why = local_media.choose_folder()
+                    if got:
+                        ok, said = local_media.set_folder(got)
+                    else:
+                        ok, said = False, ("" if why == "cancelled" else
+                                           "The folder chooser did not open. "
+                                           "Say “add ~/Movies to my media "
+                                           "folders” instead.")
+                elif body.get("samples"):
+                    from . import media_samples
+                    media_samples.install_async()
+                    said = (f"Fetching the samples — about "
+                            f"{media_samples.total_mb()} MB.")
+                elif body.get("add"):
+                    ok, said = local_media.add_folder(str(body["add"]))
+                elif body.get("remove"):
+                    ok, said = local_media.remove_folder(str(body["remove"]))
+                out = local_media.summary()
+                out.update(ok=ok, said=said)
+                return self._json(out)
+            except Exception as e:
+                return self._json({"error": str(e)}, 500)
+        if path == "/media/position":
+            from . import positions
+            body = body or {}
+            try:
+                ok = positions.save(body.get("url"), body.get("at"),
+                                    body.get("length"))
+            except Exception as e:
+                return self._json({"error": str(e)}, 500)
+            return self._json({"ok": ok})
+        if path == "/media/play":
+            from . import local_media, media
+            body = body or {}
+            try:
+                from . import positions
+                said = positions.attach(
+                    local_media.play_id(str(body.get("id") or "")))
+            except Exception as e:
+                return self._json({"error": str(e)}, 500)
+            out = {"playing": media.playing_now()}
+            if isinstance(said, dict):
+                out["play_video"] = said.get("play_video")
+                said = said.get("say")
+            out["said"] = said
+            return self._json(out)
         if path == "/station":
             # Switch to the nth of the held list. ⚠️ GOES THROUGH THE SAME
             # `nth_found` THAT "THE THIRD ONE" USES, so a button press and a
@@ -3654,10 +3948,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "text required"}, 400)
         session = body.get("session") or "default"
         remember = bool(body.get("remember", True))
+        film = body.get("film") if isinstance(body.get("film"), dict) else None
 
         if not body.get("stream", True):
             try:
-                reply, info = self.service.chat(session, text, remember=remember)
+                reply, info = self.service.chat(session, text, remember=remember,
+                                                film=film)
             except Refusal as e:
                 return self._json({"error": "refused", "category": e.category}, 502)
             except LLMUnavailable as e:
@@ -3665,22 +3961,33 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"reply": reply, "info": info, "session": session})
 
         self._sse_open()
+        gone = []
+
+        def send(event, data):
+            if gone:
+                return
+            try:
+                self._sse(event, data)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                gone.append(time.time())
         try:
             reply, info = self.service.chat(
-                session, text, on_chunk=lambda p: self._sse("chunk", {"text": p}),
-                remember=remember)
+                session, text, on_chunk=lambda p: send("chunk", {"text": p}),
+                remember=remember, film=film)
             # The reply is complete here; the episode write is already queued and
             # runs after this response closes. That deferral is the whole point.
-            self._sse("done", {"reply": reply, "info": info, "session": session})
+            if gone:
+                info["page_closed"] = True
+                print("  [chat] the page closed before the reply finished; "
+                      "the turn was completed and kept", file=sys.stderr)
+            send("done", {"reply": reply, "info": info, "session": session})
         except Refusal as e:
-            self._sse("error", {"error": "refused", "category": e.category,
-                                "explanation": e.explanation})
+            send("error", {"error": "refused", "category": e.category,
+                           "explanation": e.explanation})
         except LLMUnavailable as e:
-            self._sse("error", {"error": "llm unavailable", "detail": str(e)})
-        except BrokenPipeError:
-            pass                                   # client hung up mid-reply
+            send("error", {"error": "llm unavailable", "detail": str(e)})
         except Exception as e:
-            self._sse("error", {"error": f"{type(e).__name__}: {e}"})
+            send("error", {"error": f"{type(e).__name__}: {e}"})
 
     def _events(self):
         """Live telemetry for the monitoring app. Never touches the field."""
@@ -3762,6 +4069,17 @@ def serve(host=None, port=None, provider=None, verbose=True):
     print(f"  [mati] {service.n_episodes()} episodes", file=sys.stderr)
     print(f"  [mati] listening on http://{host}:{port}  "
           f"(loopback only)", file=sys.stderr)
+
+    def _build_listening():
+        try:
+            from . import dictation
+            ok, said = dictation.build()
+            if said != "ready":
+                print(f"  [dictation] {said}", file=sys.stderr)
+        except Exception as e:
+            print(f"  [dictation] not built: {e!r}", file=sys.stderr)
+    threading.Thread(target=_build_listening, daemon=True,
+                     name="build-listening").start()
     try:
         # ⚠️ 0.05s, NOT THE DEFAULT 0.5s, AND THE REASON IS AUDIO. `poll_interval`
         # is how often `service_actions` runs, and that is where the macOS run

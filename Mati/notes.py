@@ -685,6 +685,7 @@ def _search_pass(query, k=5, db_path=None, sources=None, deep=False):
     # searched on what it is about, and padding it costs nothing.
     # If the message asks something, the question is what to search on.
     want = _focus(want, db_path, asking_part(query))
+    idf = None
     conn = sqlite3.connect(db_path)
     try:
         _ensure(conn)
@@ -792,7 +793,8 @@ def _search_pass(query, k=5, db_path=None, sources=None, deep=False):
         # word is common ("what have you been reading") cannot be ranked at
         # all. That is why the present tense lives in the waking block rather
         # than in retrieval — see orient.
-        idf = _idf(db_path)
+        if idf is None:
+            idf = _idf(db_path)
         num = (sum(idf.get(w, _IDF_MAX) for w in (want & have_full))
                + ASKED_ECHO * sum(idf.get(w, _IDF_MAX)
                                   for w in (want & echo_only))

@@ -108,15 +108,12 @@ def write_charter_verbatim(lm, tok, text, origin, db_path, verbose=True):
     rewritten into false claims.
 
     ⚠️ Second, studying IMPRINTS θ₀. A few thousand words of one voice imprinted
-    into a cold field push settling coherence below the episode gate on every
-    turn, so a fresh install would reject EVERY episode and form no memories at
-    all, silently, for ever.
+    into a cold field push settling coherence down on every turn.
 
     ⭐ SO THIS WRITES ROWS AND LEAVES θ₀ ALONE. The charter does not reach
     Mati by field recall — `bridge.charter_chunks()` hands it over WHOLE on
     identity turns, no addressing involved. It only has to be PRESENT. The
-    shipped θ₀ stays the untouched trained baseline, which keeps the gate
-    working.
+    shipped θ₀ stays the untouched trained baseline.
 
     ⚠️ `feat` is still computed, so the rows are reachable by recall too — it
     costs nothing and a stored note with no address is unfindable by anything.
@@ -437,10 +434,6 @@ def build(out_dir, verbose=True, max_chunks=None):
         #   "You're recalling someone you've known for a long time ..."
         #                                        — second person, which becomes
         #                                          a claim about the PERSON
-        #
-        # ⭐ IT ALSO KEEPS THE GATE WORKING. Imprinted chunks of one voice drive
-        # cold-start coherence below `EPISODE_GATE_MIN`, so a fresh install
-        # would reject every episode. Verbatim rows leave θ₀ untouched.
         #
         # ⚠️ THE `studied:` PREFIX IS LOAD-BEARING. `bridge.named_recall_block`
         # reaches the charter branch only via `source.startswith("studied:")`:

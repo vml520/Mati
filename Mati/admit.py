@@ -101,7 +101,7 @@ LIVED = ("episode",)
 # ⚠️ NOT added to LIVED, for the reason the comment below gives: lived means an
 # event shared WITH the person. A self-check is Mati alone, and a measurement
 # is not even an event.
-OWN_VOICE = ("mine", "self-check")
+OWN_VOICE = ("mine", "self-check", "mati:report")
 
 # Talking about the machinery. NARROWER than the reply filter's rule, and it
 # has to be: `basin`, `coherence` and `resonance` are ordinary English words,

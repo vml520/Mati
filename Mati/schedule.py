@@ -455,6 +455,43 @@ def user_is_asking(user_text):
         return True
     return any(t.startswith(o) for o in _ASKING_OPENERS)
 
+def reminders_through(end, db_path=None):
+    return sorted((i for i in pending(now=end, db_path=db_path)
+                   if i["kind"] == REMINDER),
+                  key=lambda i: (i["due_at"] or 0, i["id"]))
+
+
+def due_among(ids, now=None, db_path=None):
+    if not ids:
+        return []
+    now = now or time.time()
+    conn = _conn(db_path)
+    try:
+        marks = ",".join("?" * len(ids))
+        return [r[0] for r in conn.execute(
+            f"SELECT say_id FROM to_say WHERE say_id IN ({marks}) "
+            "AND delivered IS NULL AND (due_at IS NULL OR due_at <= ?)",
+            (*ids, now))]
+    finally:
+        conn.close()
+
+
+def reminder_lines(items, now=None):
+    now = now or time.time()
+    today = datetime.fromtimestamp(now).date()
+    out = []
+    for i in items:
+        what = " ".join((i.get("body") or "").split()).rstrip(" .")
+        if not what:
+            continue
+        when = ""
+        if i.get("due_at"):
+            d = datetime.fromtimestamp(i["due_at"])
+            when = (f" at {d:%H:%M}" if d.date() == today
+                    else f" on {d:%a %-d %b} at {d:%H:%M}")
+        out.append(f"You asked me to remind you{when}: {what}.")
+    return "\n".join(out)
+
 def mark_delivered(ids, session=None, db_path=None):
     if not ids:
         return 0

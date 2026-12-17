@@ -83,6 +83,7 @@ PREDICT, RAPPORT = "predict", "rapport"
 INTERRUPTED = "interrupted"
 # Mati thinking to itself about the day, during sleep. See reflect.py.
 REFLECT = "reflect"
+REPORT = "report"
 
 
 def ensure(db_path=None):

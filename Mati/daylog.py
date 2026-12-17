@@ -59,6 +59,8 @@ CREATE INDEX IF NOT EXISTS day_log_day ON day_log (day, at);
 # profile, and a transcript that hard-codes it cannot be read by anyone else.
 THEM = "them"
 MATI = "mati"
+OPENER = "opener"
+_UNREAD = ("replay", OPENER)
 
 
 def _db(db_path=None):
@@ -190,6 +192,36 @@ def rows(day=None, db_path=None, limit=None):
     return out
 
 
+THREAD_EXCHANGES = 3
+THREAD_CHARS = 500
+
+
+def recent(day=None, db_path=None, k=THREAD_EXCHANGES):
+    d = day or today()
+    rs = [dict(r, day=d) for r in rows(d, db_path)
+          if r.get("note") not in _UNREAD]
+    while rs and rs[-1]["who"] == THEM:
+        rs.pop()
+    starts = [i for i, r in enumerate(rs) if r["who"] == THEM
+              and (i == 0 or rs[i - 1]["who"] != THEM)]
+    if not starts or k <= 0:
+        return []
+    return rs[starts[-k] if len(starts) >= k else starts[0]:]
+
+
+def thread(day=None, db_path=None, k=THREAD_EXCHANGES, cap=THREAD_CHARS):
+    msgs = []
+    for r in recent(day, db_path, k):
+        role = "user" if r["who"] == THEM else "assistant"
+        t = r["text"] if len(r["text"]) <= cap else \
+            r["text"][:cap].rstrip() + "…"
+        if msgs and msgs[-1]["role"] == role:
+            msgs[-1]["content"] += "\n" + t
+        else:
+            msgs.append({"role": role, "content": t})
+    return msgs
+
+
 def last_reply(day=None, db_path=None):
     """The last thing Mati said today, or None.
 
@@ -198,7 +230,7 @@ def last_reply(day=None, db_path=None):
     the answer — `note='replay'` marks those and they are skipped.
     """
     for r in reversed(rows(day, db_path)):
-        if r["who"] == MATI and r.get("note") != "replay":
+        if r["who"] == MATI and r.get("note") not in _UNREAD:
             return r["text"]
     return None
 
@@ -210,19 +242,16 @@ def find(query, day=None, db_path=None, k=4):
     needs a record it can refer to, and should remember better than a person
     does.
 
-    ⚠️ AND IT HOLDS WHAT THE EPISODE STORE DOES NOT. An episode is only
-    written when settling coherence clears `EPISODE_GATE_MIN`, so some
-    conversations happened that the episode record does not contain. The day
-    log has them, because it records what was SAID rather than what settled
-    well.
+    ⚠️ AND IT HOLDS WHAT THE EPISODE STORE DOES NOT YET. Every turn becomes an
+    episode, but after the reply, so the latest exchanges may not be in the
+    store yet, and a locked vault keeps them out. The day log has them,
+    because it records what was SAID.
 
     Lexical, like `notes.search`, for the reason that path is primary:
     field addressing scores 4/111 against lexical's 93/111.
     """
-    import re
-    from . import schedule
-    want = {schedule._stem(w) for w in
-            re.findall(r"[a-z0-9'\-]+", (query or "").lower()) if len(w) > 3}
+    from .desk import rarer
+    want = rarer(query)
     if not want:
         return []
     # ⚠️ ACROSS DAYS UNLESS ONE IS NAMED. `day=None` means "the last
@@ -233,9 +262,9 @@ def find(query, day=None, db_path=None, k=4):
     hits = []
     for d in days:
         for r in rows(d, db_path):
-            have = {schedule._stem(w) for w in
-                    re.findall(r"[a-z0-9'\-]+", r["text"].lower())}
-            n = len(want & have)
+            if r.get("note") == OPENER:
+                continue
+            n = len(want & rarer(r["text"]))
             if n:
                 # ⚠️ The day travels with the hit, or Mati can quote the words
                 # and not say when they were said.
@@ -246,21 +275,18 @@ def find(query, day=None, db_path=None, k=4):
     return [r for _n, r in hits[:k]]
 
 
-def block(query, day=None, db_path=None, k=3):
+def block(query, day=None, db_path=None, k=3, recent_k=0):
     """What was said about this recently, for the prompt. "" if nothing.
 
     ⚠️⚠️ NOT "NOT MEMORY". Labelling the transcript "not memory, just what was
     said in this session" — to stop Mati claiming to remember something that
-    has not been through the episode gate — guards against a small error and
+    is not an episode yet — guards against a small error and
     causes a much worse one: asked about the previous night's conversation,
     Mati finds it and says it did not have the conversation.
 
     ⚠️ A SEALED VERBATIM TRANSCRIPT IS THE STRONGEST EVIDENCE MATI HAS, not
-    the weakest. The episode gate measures whether the FIELD settled on a
-    turn; it says nothing about whether the conversation happened. Treating
-    gate-failure as "it did not happen" makes Mati deny its own life because
-    of an internal coherence statistic the person cannot see and did not
-    cause.
+    the weakest. Whether a turn has reached the episode store yet says
+    nothing about whether the conversation happened.
 
     ⚠️ AND IMPRINTING THIS INTO THE FIELD IS NOT THE FIX — preregistered and
     run: nightly 0/8, per-turn 1/8, no-imprint control 8/8. Imprinting does
@@ -268,6 +294,11 @@ def block(query, day=None, db_path=None, k=3):
     it, which is the failure `continuity.py` exists for.
     """
     got = find(query, day, db_path, k=k)
+    if recent_k:
+        seen = {(r.get("day"), r["at"], r["text"]) for r in got}
+        got = got + [r for r in recent(day, db_path, k=recent_k)
+                     if (r.get("day"), r["at"], r["text"]) not in seen]
+        got.sort(key=lambda r: (r.get("day") or "", r["at"]))
     if not got:
         return ""
     lines = []
@@ -303,10 +334,12 @@ def days(db_path=None, limit=14):
 def transcript(day=None, db_path=None, width=78):
     """The day, rendered as a log."""
     got = rows(day, db_path)
+    from . import lifetime
+    head = lifetime.day_heading(day or today(), lifetime.born(db_path))
     if not got:
-        return f"{day or today()} — nothing said yet."
+        return f"{head}\n  nothing said yet."
     import textwrap
-    out = [f"{day or today()}", ""]
+    out = [head, ""]
     for r in got:
         clock = r["at"][11:16]
         tag = "them " if r["who"] == THEM else "mati"

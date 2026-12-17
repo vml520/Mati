@@ -223,11 +223,38 @@ def _thought(db_path=None):
     return out
 
 
+def _end_of_today(now=None):
+    now = now or _dt.datetime.now().astimezone()
+    return now.replace(hour=23, minute=59, second=59, microsecond=0)
+
+
+def _reminders_today(db_path=None):
+    try:
+        from . import schedule
+        items = schedule.reminders_through(_end_of_today().timestamp(),
+                                           db_path=db_path)
+    except Exception:
+        return []
+    today = _dt.datetime.now().astimezone().date()
+    out = []
+    for it in items:
+        what = " ".join((it.get("body") or "").split()).rstrip(" .")
+        if not what:
+            continue
+        d = _dt.datetime.fromtimestamp(it["due_at"]).astimezone() \
+            if it.get("due_at") else None
+        when = ("" if d is None else f"{d:%H:%M}" if d.date() == today
+                else f"{d:%a %-d %b} {d:%H:%M} (missed)")
+        out.append(f"{when} — {_clip(what)}" if when else _clip(what))
+    return out
+
+
 def _due(db_path=None):
     """Reminders and findings that have come due."""
     try:
         from . import schedule, vault
-        items = schedule.pending(db_path=db_path) or []
+        items = [i for i in (schedule.pending(db_path=db_path) or [])
+                 if i.get("kind") != schedule.REMINDER]
     except Exception:                                    # noqa: BLE001
         return []
     out = []
@@ -342,8 +369,14 @@ def _condition(db_path=None, service=None):
     return ["; ".join(bits)] if bits else []
 
 
+MATI_ONLY = ("What I turned over last night", "Waiting to ask",
+              "How I have been", "Predictions")
+NOTHING_FOR_THEM = "There is nothing in it for you today."
+
+
 SECTIONS = (
     ("On today", _agenda),
+    ("Reminders today", _reminders_today),
     ("Outside", _outside),
     ("Money", _money),
     ("In the world", _news),
@@ -380,13 +413,56 @@ def text(db_path=None, service=None, when=None):
     if not parts:
         return ""
     when = when or _dt.datetime.now().astimezone()
-    L = [f"My report for {when:%A %-d %B}."]
+    L = [f"My report for {when:%A %-d %B}, made at {when:%H:%M}."]
     for heading, lines in parts:
         L.append("")
         L.append(f"{heading}:")
         for line in lines:
             L.append(f"  - {line}")
     return "\n".join(L)
+
+
+def for_person(body):
+    if not body:
+        return body
+    blocks = body.split("\n\n")
+    keep = [blocks[0]] + [b for b in blocks[1:]
+                          if b.split("\n", 1)[0].rstrip(":") not in MATI_ONLY]
+    if len(keep) == 1:
+        return f"{keep[0]} {NOTHING_FOR_THEM}"
+    return "\n\n".join(keep)
+
+
+_SPOKEN_COUNTED = {
+    "On today": ("thing on the calendar", "things on the calendar"),
+    "Reminders today": ("reminder for today", "reminders for today"),
+    "In the world": ("headline", "headlines"),
+    "Due now": ("thing due now", "things due now"),
+}
+_SPOKEN_NAMED = {"Outside": "the weather", "Money": "the money",
+                 "Reading": "what I am reading"}
+
+
+def spoken(body):
+    from .speech import count_words, listed
+    if not body:
+        return ""
+    blocks = body.split("\n\n")
+    if len(blocks) == 1:
+        return " ".join(body.split())
+    m = re.match(r"(My report for .+?), made at", blocks[0])
+    parts = []
+    for b in blocks[1:]:
+        lines = b.split("\n")
+        name = lines[0].strip().rstrip(":")
+        n = sum(1 for ln in lines[1:] if ln.strip().startswith("- "))
+        if name in _SPOKEN_COUNTED:
+            one, many = _SPOKEN_COUNTED[name]
+            parts.append(f"{count_words(n)} {one if n == 1 else many}")
+        else:
+            parts.append(_SPOKEN_NAMED.get(name, name.lower()))
+    lead = m.group(1) if m else "My report"
+    return f"{lead} is on the screen: {listed(parts)}."
 
 
 def block(db_path=None, service=None):
@@ -406,6 +482,99 @@ def block(db_path=None, service=None):
     return ("<computed>\nMy morning report, assembled from my own record just "
             "now — not remembered, and true at this moment:\n" + t +
             "\n</computed>")
+
+
+REPORT_SOURCE = bridge.REPORT_SOURCE
+STATE_KEY = "morning_report"
+NOT_YET = ("I have not made a morning report yet. I make one each day, an "
+           "hour before sunrise.")
+OFFER = "My morning report is ready. Would you like to see it?"
+
+
+def state():
+    try:
+        from . import config as C
+        got = C._settings().get(STATE_KEY)
+    except Exception:
+        return None
+    return got if isinstance(got, dict) and got.get("day") else None
+
+
+def _save(st):
+    from . import config as C
+    C.save_settings(**{STATE_KEY: st})
+
+
+def made_on(day):
+    st = state()
+    return bool(st and st.get("day") == day.isoformat() and st.get("sealed"))
+
+
+def make(lm, tok, now=None, db_path=None, service=None, remember=None):
+    import sys
+    from . import asks, schedule, vault
+    now = now or _dt.datetime.now().astimezone()
+    body = text(db_path=db_path, service=service, when=now)
+    if not body:
+        return None
+    try:
+        ids = [i["id"] for i in schedule.reminders_through(
+            _end_of_today(now).timestamp(), db_path=db_path)]
+    except Exception:
+        ids = []
+    note = None
+    try:
+        got = (remember or bridge.remember)(
+            lm, tok, body, source=REPORT_SOURCE, db_path=db_path,
+            verbatim=body)
+        note = got[0] if got else None
+    except Exception as e:
+        print(f"  [report] not kept as a memory: {e!r}", file=sys.stderr)
+    st = {"day": now.date().isoformat(),
+          "made": now.isoformat(timespec="seconds"),
+          "note_id": note, "reminders": ids,
+          "sealed": vault.seal(for_person(body)),
+          "offered": False, "shown": False, "declined": False}
+    _save(st)
+    got = asks.pending()
+    if got and got.get("kind") == "report":
+        asks.clear()
+    return st
+
+
+def show(now=None, db_path=None):
+    from . import asks, schedule, vault
+    st = state()
+    if not st or not st.get("sealed"):
+        return None
+    try:
+        body = for_person(vault.open_body(st["sealed"]))
+    except Exception:
+        return None
+    try:
+        at = (now or _dt.datetime.now().astimezone()).timestamp()
+        schedule.mark_delivered(schedule.due_among(
+            st.get("reminders") or [], now=at, db_path=db_path),
+            db_path=db_path)
+    except Exception:
+        pass
+    st["shown"] = True
+    _save(st)
+    got = asks.pending()
+    if got and got.get("kind") == "report":
+        asks.clear()
+    return body
+
+
+def should_offer(now=None):
+    return False
+
+
+def mark(**flags):
+    st = state()
+    if st:
+        st.update(flags)
+        _save(st)
 
 
 # ⚠️ A LITERAL PHRASE LIST, like the charter trigger (19/19) and `selfdoc`.

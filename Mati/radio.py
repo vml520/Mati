@@ -418,12 +418,15 @@ def _playable_address(url):
     from . import outbound
     u = urllib.parse.urlparse(url or "")
     if u.scheme == "file":
-        from . import podcast
+        from . import podcast, local_media
         path = os.path.realpath(urllib.parse.unquote(u.path))
         root = os.path.realpath(podcast.DIR)
         if path.startswith(root + os.sep) and os.path.isfile(path):
             return True, "ok"
-        return False, "that file is not one of the kept episodes"
+        if local_media.allows(path):
+            return True, "ok"
+        return False, ("that file is not a kept episode or in one of your "
+                       "media folders")
     return outbound.check_url(url)
 
 
@@ -544,12 +547,26 @@ _paused = None
 _tuning = None          # the paused station, while Play is tuning it
 
 
+def _holds_its_place(station):
+    st = station or {}
+    return (st.get("kind") in ("music", "podcast")
+            or str(st.get("url") or "").startswith("file:"))
+
+
 def pause():
     """Silence, keeping the station for `resume`. The station, or None."""
-    global _paused
+    global _paused, _current
     was = _current
     if was is None:
         return None
+    if _holds_its_place(was) and _player is not None:
+        try:
+            _on_audio(lambda: _player.pause(), timeout=5.0)
+            _current = None
+            _paused = was
+            return was
+        except Exception:
+            pass
     stop()
     _paused = was
     return was
@@ -566,10 +583,18 @@ def resume():
     A Stop during tuning wins: it clears the pause, and a tune that then
     fails does not bring it back.
     """
-    global _tuning
+    global _tuning, _current, _paused
     st = _paused
     if st is None:
         return False, "nothing is paused"
+    if _holds_its_place(st) and _player is not None:
+        try:
+            _on_audio(lambda: _player.play(), timeout=5.0)
+            _current = st
+            _paused = None
+            return True, st["name"]
+        except Exception:
+            pass
     _tuning = st
     try:
         return play(st)

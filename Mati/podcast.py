@@ -316,7 +316,7 @@ def play(ep_or_path):
     target = str(target)
     if os.path.isfile(target):
         target = "file://" + urllib.parse.quote(os.path.abspath(target))
-    return radio.play({"name": title, "url": target})
+    return radio.play({"name": title, "url": target, "kind": "podcast"})
 
 
 # ── the shelf ────────────────────────────────────────────────────────────────

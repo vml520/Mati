@@ -7,8 +7,8 @@ recall is the secondary path; the memories a reply is built on are found by
 their words, in `notes.search`.
 
 Direction 2 (LLM → field): the turn deforms θ₀. The user turn always imprints
-(user interaction is the primary training signal); the reply imprints only if
-the field settled coherently — the §10.4 field-native gate.
+(user interaction is the primary training signal); the reply imprints weighted
+by how coherently the field settled on it — the §10.4 field-native weight.
 
 The field is never asked to produce or score language. § Boundary.
 """
@@ -127,14 +127,14 @@ def imprint_text(lm, tok, text, passes=None, strength=None, steps=None):
     )
 
 
-def consolidate_reply(lm, tok, reply_text, gate_min=None):
+def consolidate_reply(lm, tok, reply_text):
     """
-    Let the reply deform θ₀ only if the field settles coherently on it.
+    Let the reply deform θ₀, weighted by how coherently the field settles on it.
 
-    Field-native gate (§10.4): the weight IS the field's own output coherence,
-    so nothing external scores the language. Returns (consolidated, coherence).
+    Field-native (§10.4): the weight IS the field's own output coherence, so
+    nothing external scores the language. Returns (consolidated, coherence); a
+    reply too short to read is not kept.
     """
-    gate_min = C.REPLY_GATE_MIN if gate_min is None else gate_min
     ids = tok.encode(reply_text)
     if len(ids) < 2:
         return False, 0.0
@@ -143,9 +143,6 @@ def consolidate_reply(lm, tok, reply_text, gate_min=None):
     try:
         _probs, locked, states, _feat = lm.forward(ids[:C.CONTEXT_LEN])
         coherence = lm.output_coherence(states)
-        if coherence < gate_min:
-            lm.restore_ground_state(snapshot)
-            return False, coherence
         lm.update_ground_state(states, locked, weight=coherence)
         return True, coherence
     except Exception:
@@ -166,10 +163,10 @@ def consolidate_reply(lm, tok, reply_text, gate_min=None):
 # harmlessly. Writing and addressing fight, and the write wins. Freezing what
 # is READ is the only lever that does not also stop the field learning.
 #
-# ⚠️ `field_state` MUST STAY ON THE LIVE FIELD. It produces the coherence that
-# `EPISODE_GATE_MIN` reads; read from a frozen field, coherence would be
-# constant and Mati would stop forming memories altogether, silently. What you
-# read WITH is frozen; what you ARE is live.
+# ⚠️ `field_state` MUST STAY ON THE LIVE FIELD. Its coherence and basin are
+# what an episode stores about how the field took the turn; read from a frozen
+# field they would be the same for every turn. What you read WITH is frozen;
+# what you ARE is live.
 # ⚠️ ONE SLOT, NOT A DICT KEYED BY `id(lm)`. There is one field per process,
 # and `id()` is reused after garbage collection — a reloaded field (every wake
 # calls `load_field` again) could land on the id of the old one and inherit its
@@ -427,6 +424,14 @@ def field_state(lm, tok, text):
     finally:
         lm.restore_ground_state(snapshot)
     return triplet, coherence
+
+
+def set_reading(lm, triplet, coherence):
+    lm._last_reading = (tuple(float(x) for x in triplet), float(coherence))
+
+
+def last_reading(lm):
+    return getattr(lm, "_last_reading", None)
 
 
 def recall(query_vec, k=None, db_path=None, lm=None, tok=None, min_sim=None,
@@ -1052,6 +1057,7 @@ SELFTALK_SOURCE = "mine"
 # not an episode. Kept here rather than in `library.py` so `provenance_of` does
 # not import a module that imports it.
 MINE_PREFIX = "mati:"
+REPORT_SOURCE = MINE_PREFIX + "report"
 
 
 # ── Addressing: 150-d trajectory features ─────────────────────────────────────

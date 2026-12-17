@@ -245,6 +245,7 @@
   .ms-x { background: none; border: 0; color: var(--label-3); cursor: pointer;
           padding: 8px; border-radius: 8px; font: inherit; }
   .ms-x:hover { color: var(--tint); }
+  .ms-del { font-size: 0.8rem; }
   .connwarn { margin: 6px 18px; padding: 10px 12px; border-radius: 10px;
               border: 1px solid var(--tint); color: var(--label); }
   .connwarn p { margin: 0 0 6px; font-size: 0.9rem; }
@@ -261,6 +262,8 @@
                          background: var(--surface); }
   #connAck { margin-right: auto; }
   #connAck[hidden] { display: none; }
+  #voiceMineRow[hidden] { display: none; }
+  #voiceAddRow[hidden] { display: none; }
 
   /* ── VERTICAL: the conversation fills the page. ──────────────────────── */
   /* ⚠️ ONE CELL, TWO LAYERS. The avatar and the subtitle occupy the SAME
@@ -407,6 +410,7 @@
     object-fit: cover; display: none; border-radius: 50%;
   }
   .avatar.mode-still > #avatarStill { display: block; }
+  .avatar.behind-film:not(.mode-off) > #avatarStill { display: block; }
   .avatar.mode-still > #avatarFallback,
   .avatar.mode-still > iframe { display: none; }
   /* ⚠️ "Off" KEEPS THE DISC AND THE FRAME. The frame colour is the other
@@ -497,23 +501,32 @@
   /* ── Film. ⚠️ NO APPLICATION OPENS — the page plays it. archive.org
      answers with HTTP 206 and content-range, so seeking works, and a plain
      <video> needs no CORS for playback. ───────────────────────────────── */
-  .film { position: fixed; inset: 0; z-index: 40; background: #000;
-          display: none; place-items: center; }
-  .film.on { display: grid; }
-  .film video { width: 100%; height: 100%; object-fit: contain; }
-  .film .close {
-    position: absolute; top: calc(12px + env(safe-area-inset-top)); right: 14px;
-    min-width: var(--tap); min-height: var(--tap); border: 0; border-radius: 50%;
-    background: rgba(255,255,255,.14); color: #fff; cursor: pointer;
-    font-size: 1.1rem; backdrop-filter: blur(8px);
+  .film { position: fixed; z-index: 40; right: 16px;
+          top: calc(68px + env(safe-area-inset-top));
+          width: min(420px, calc(100vw - 32px));
+          background: #000; border-radius: 12px; overflow: hidden;
+          box-shadow: 0 10px 30px rgba(0,0,0,.35); display: none; }
+  .film.on { display: block; }
+  .film-bar { display: flex; align-items: center; gap: 8px;
+              padding: 4px 4px 4px 12px; }
+  .film video { display: block; width: 100%; height: auto;
+                max-height: max(160px, calc(100vh - 300px));
+                object-fit: contain; background: #000; }
+  @media (min-width: 900px) {
+    body.film-docked .main { padding-right: calc(420px + 40px); }
   }
+  .film .close {
+    flex: none; width: 32px; height: 32px; border: 0; border-radius: 50%;
+    background: rgba(255,255,255,.14); color: #fff; cursor: pointer;
+    font-size: .9rem;
+  }
+  .film.pip-on { opacity: 0; pointer-events: none; }
   /* ⚠️ The licence is shown, not buried. These are public-domain and Creative
      Commons films and saying so is part of playing them honestly. */
   .film .credit {
-    position: absolute; left: 0; right: 0;
-    bottom: calc(10px + env(safe-area-inset-bottom));
-    text-align: center; color: rgba(255,255,255,.55);
-    font: 400 .75rem/1.4 var(--sans); padding: 0 16px;
+    flex: 1; min-width: 0; color: rgba(255,255,255,.7);
+    font: 400 .75rem/1.4 var(--sans);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 
   /* ── Composer ───────────────────────────────────────────────────────── */
@@ -534,6 +547,9 @@
     font: 400 1.0625rem/1.3 var(--sans);
   }
   .composer input:focus-visible { outline: 2px solid var(--tint); outline-offset: -1px; }
+  .composer.listening input { border-color: #e5484d; box-shadow: 0 0 0 3px rgba(229,72,77,.25); }
+  .composer.listening input:focus-visible { outline-color: #e5484d; }
+  .composer.writing input { border-color: var(--tint); }
   .send { min-width: var(--tap); min-height: var(--tap); border: 0;
           border-radius: 50%; background: var(--tint); color: #fff;
           cursor: pointer; font-size: 1.05rem; }
@@ -579,6 +595,31 @@
   /* Cancel sits beside Done and reads as the secondary choice. */
   .done.cancel { background: transparent; color: var(--tint);
                  margin-right: 8px; }
+
+  .mf-list { list-style: none; margin: 0; padding: 0; }
+  .mf-list li { display: flex; align-items: center;
+                justify-content: space-between; gap: 12px; padding: 10px 18px;
+                border-top: 0.5px solid var(--separator); }
+  .mf-list .mf-name { font-weight: 600; }
+  .mf-list .mf-btns { display: flex; gap: 8px; flex: none; }
+  .mf-list .hint { margin: 2px 0 0; }
+  .mf-search { display: block; box-sizing: border-box;
+               width: calc(100% - 36px); margin: 4px 18px 10px;
+               min-height: var(--tap); padding: 0 10px; }
+  .mf-files { list-style: none; margin: 0; padding: 0 0 8px; }
+  .mf-files button {
+    display: flex; align-items: baseline; gap: 10px; width: 100%;
+    min-height: var(--tap); padding: 10px 18px; text-align: left;
+    border: 0; border-top: 0.5px solid var(--separator);
+    background: transparent; color: var(--label); font: inherit;
+    cursor: pointer;
+  }
+  .mf-files button:hover,
+  .mf-files button:focus-visible { background: rgba(127,127,127,0.10); }
+  .mf-files .mf-kind { flex: none; width: 1.2em; color: var(--label-2); }
+  .mf-files .mf-where { margin-left: auto; max-width: 40%; overflow: hidden;
+                        text-overflow: ellipsis; white-space: nowrap;
+                        color: var(--label-3); font-size: .75rem; }
 
   /* ── Terminal face: the record the front deliberately does not keep ── */
   .nav { flex:none; display:flex; align-items:center; justify-content:space-between;
@@ -770,7 +811,7 @@
       </form>
 
       <form class="composer" id="composer">
-        <input id="entry" placeholder="Say something" aria-label="Message"
+        <input id="entry" placeholder="type or hold SPACEBAR to speak" aria-label="Message"
                autocomplete="off">
         <button class="send" type="submit" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
       </form>
@@ -836,10 +877,12 @@
   </div>
 </aside>
 
-<div class="film" id="film" role="dialog" aria-label="Film">
+<div class="film" id="film" role="region" aria-label="Film">
+  <div class="film-bar">
+    <div class="credit" id="filmCredit"></div>
+    <button class="close" id="filmClose" type="button" aria-label="Close">✕</button>
+  </div>
   <video id="filmVideo" controls playsinline></video>
-  <button class="close" id="filmClose" type="button" aria-label="Close">✕</button>
-  <div class="credit" id="filmCredit"></div>
 </div>
 <dialog class="sheet" id="commands">
   <header>
@@ -874,6 +917,13 @@
   </div>
 
   <div class="switchrow">
+    <span><label>Your media</label>
+      <p class="hint">A film, song or recording from your media
+        folders.</p></span>
+    <button class="pick" id="cmdMedia" type="button">Open…</button>
+  </div>
+
+  <div class="switchrow">
     <!-- ⚠️ A STATUS ROW, NOT A SWITCH. There is nothing here to turn on:
          this needs a program and a file the person installs themselves, so
          the honest control is one that reports what is missing. -->
@@ -884,6 +934,18 @@
 
   <p class="hint" id="cmdSaid" style="padding:12px 18px"></p>
   <footer><button class="done cancel" id="cancelCommands" type="button">Cancel</button><button class="done" id="closeCommands" type="button">Done</button></footer>
+</dialog>
+
+<dialog class="sheet" id="mediaSheet">
+  <header>
+    <h2>Your media</h2>
+    <p class="hint" id="mediaSays">Reading your folders…</p>
+  </header>
+  <input id="mediaFind" class="pick mf-search" type="search"
+         placeholder="Find" autocomplete="off" spellcheck="false"
+         aria-label="Find in your media">
+  <ul class="mf-files" id="mediaFiles"></ul>
+  <footer><button class="done" id="closeMedia" type="button">Done</button></footer>
 </dialog>
 
 <dialog class="sheet" id="settings">
@@ -956,8 +1018,24 @@
   <div class="switchrow">
     <!-- The voice Mati reads replies in. Agreeing to be spoken to stores
          `voice_name`; this is where it is chosen. -->
-    <label for="voiceName">Voice</label>
+    <span><label for="voiceName">Voice</label>
+      <p class="hint" id="voiceSaid">Made on this Mac; nothing you hear
+        leaves it.</p></span>
     <select id="voiceName" class="pick"></select>
+    <input type="file" id="voiceFile" accept=".safetensors" hidden>
+  </div>
+
+  <div class="switchrow" id="voiceAddRow" hidden>
+    <span><label for="voiceAdd">Add a voice</label>
+      <p class="hint">A .safetensors voice file on this Mac.</p></span>
+    <button class="pick" id="voiceAdd" type="button">Choose…</button>
+  </div>
+
+  <div class="switchrow" id="voiceMineRow" hidden>
+    <span><label>Remove <span id="voiceMineName">this voice</span></label>
+      <p class="hint">Only the copy kept here; your file stays where it
+        is.</p></span>
+    <button class="pick" id="voiceRemove" type="button">Remove</button>
   </div>
 
   <div class="switchrow">
@@ -976,6 +1054,17 @@
       <option value="still">Still frame</option>
       <option value="off">Off</option>
     </select>
+  </div>
+
+  <h2 class="sect">Media folders</h2>
+  <p class="hint">Folders of your own films, music and recordings.
+    <span class="aname">Mati</span> reads them when you ask and copies
+    nothing.</p>
+  <ul class="mf-list" id="mfList"></ul>
+  <div class="switchrow">
+    <span><label for="mfChoose" id="mfChooseLabel">Add a folder</label>
+      <p class="hint" id="mfSaid"></p></span>
+    <button class="pick" id="mfChoose" type="button">Choose…</button>
   </div>
 
   <footer><button class="done cancel" id="cancelSettings" type="button">Cancel</button><button class="done" id="closeSettings" type="button">Done</button></footer>
@@ -1061,7 +1150,8 @@
       res = await fetch("/chat", {
         method: "POST", signal: ac.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, session: SESSION, stream: true })
+        body: JSON.stringify({ text, session: SESSION, stream: true,
+                               film: filmReport() })
       });
     } catch (e) {
       inflight = null;
@@ -1132,6 +1222,7 @@
         // ⚠️ The server names a film; the page plays it. Nothing launches.
         if (data.info && data.info.play_video) showFilm(data.info.play_video);
         if (data.info && data.info.play_reel) showReel(data.info.play_reel);
+        if (data.info && data.info.film) filmDo(data.info.film);
         TURNS.push({ you: text, says: [data.reply || ""], info: data.info || {} });
         renderTerminal();
       } else if (evt === "error") {
@@ -1484,16 +1575,12 @@
         if (!el || v == null) continue;
         if (el.type === "checkbox") el.checked = Boolean(v); else el.value = v;
       }
-      await loadVoices();
       // ⚠️ AFTER THE VOICES EXIST. The loop above set the select's value
       // while it still had no options, which does nothing — so the saved
-      // voice never showed. With none chosen, Bubbles is the default (the user),
-      // when this Mac has it; the server speaks with the same rule.
-      const vn = $("voiceName");
-      if (vn) {
-        const want = d.voice_name || "Bubbles";
-        if ([...vn.options].some(o => o.value === want)) vn.value = want;
-      }
+      // voice never showed. With none chosen, the server's default is shown;
+      // it speaks with the same rule.
+      await loadVoices(true);
+      showVoice(d.voice_name || voiceDefault);
       applyTerm();
       // ⚠️ APPLIED, NOT JUST SHOWN IN THE SHEET. Setting the select alone
       // would leave the disc on the old mode.
@@ -1514,17 +1601,129 @@
 
   for (const id of Object.keys(SETTING_IDS)) {
     const el = $(id);
-    if (el) el.addEventListener("change", () => saveSetting(id));
+    if (el && id !== "voiceName") {
+      el.addEventListener("change", () => saveSetting(id));
+    }
   }
   // ⚠️ IMMEDIATE, NOT ON THE NEXT RELOAD. Choosing "Still frame" and watching
   // the axolotl carry on swimming reads as the setting not working.
   $("avatarMode").addEventListener("change", (e) => applyAvatar(e.target.value));
+  const voiceSays = (t) => { $("voiceSaid").textContent = t; };
+  let fetchTimer = null;
+  let voiceDefault = "Bubbles";
+  const ADD_VOICE = "+add";
+  let voiceChosen = "";
+
+  function showVoice(v) {
+    const sel = $("voiceName");
+    if (!sel) return;
+    if (v && v !== ADD_VOICE && [...sel.options].some(o => o.value === v)) {
+      sel.value = v;
+    }
+    voiceChosen = sel.value === ADD_VOICE ? "" : sel.value;
+    showMine();
+  }
+
+  async function sampleVoice(v) {
+    try {
+      const d = await (await fetch("/voice/sample", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ voice: v }) })).json();
+      if (d.said) voiceSays(d.said);
+      if (d.natural_state === "fetching") watchFetch();
+    } catch (e) {}
+  }
+
+  function watchFetch() {
+    if (fetchTimer) return;
+    fetchTimer = setInterval(async () => {
+      try {
+        const d = await (await fetch("/voices", { cache: "no-store" })).json();
+        voiceSays(d.natural_said || "");
+        if (d.natural_state === "fetching") return;
+        clearInterval(fetchTimer);
+        fetchTimer = null;
+        const v = $("voiceName").value;
+        if (d.natural_state === "ready" && v.startsWith("natural:")
+            && $("settings").open) sampleVoice(v);
+      } catch (e) { clearInterval(fetchTimer); fetchTimer = null; }
+    }, 1500);
+  }
+
+  function showMine() {
+    const o = $("voiceName").selectedOptions[0];
+    const mine = Boolean(o && o.dataset.kind === "yours");
+    $("voiceMineRow").hidden = !mine;
+    if (mine) $("voiceMineName").textContent = o.textContent;
+  }
   // ⚠️ A VOICE IS CHOSEN BY HEARING IT (the user): picking one plays its own
   // sample sentence, whether or not replies are spoken aloud.
   $("voiceName").addEventListener("change", (e) => {
-    fetch("/voice/sample", { method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ voice: e.target.value }) }).catch(() => {});
+    if (e.target.value === ADD_VOICE) {
+      showVoice(voiceChosen);
+      pickVoiceFile();
+      return;
+    }
+    showVoice(e.target.value);
+    saveSetting("voiceName");
+    sampleVoice(e.target.value);
+  });
+
+  function pickVoiceFile() {
+    const input = $("voiceFile");
+    try {
+      if (typeof input.showPicker !== "function") throw new Error("none");
+      input.showPicker();
+      $("voiceAddRow").hidden = true;
+    } catch (e) {
+      $("voiceAddRow").hidden = false;
+    }
+  }
+  $("voiceAdd").addEventListener("click", () => {
+    $("voiceAddRow").hidden = true;
+    $("voiceFile").click();
+  });
+
+  $("voiceFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    if (f.size > 8 * 1024 * 1024) {
+      voiceSays("That file is far larger than a voice file.");
+      return;
+    }
+    voiceSays(`Trying ${f.name}…`);
+    try {
+      const bytes = new window.Uint8Array(await f.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      const d = await (await fetch("/voice/add", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: f.name.replace(/\.[^.]*$/, ""),
+                               data: window.btoa(bin) }) })).json();
+      voiceSays(d.said || "That file could not be added.");
+      if (d.ok && d.id) {
+        await loadVoices(true);
+        showVoice(d.id);
+        saveSetting("voiceName");
+        sampleVoice(d.id);
+      }
+    } catch (err) { voiceSays("That file could not be read."); }
+  });
+
+  $("voiceRemove").addEventListener("click", async () => {
+    try {
+      const d = await (await fetch("/voice/remove", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: $("voiceName").value }) })).json();
+      voiceSays(d.said || "");
+      if (d.ok) {
+        await loadVoices(true);
+        showVoice(voiceDefault);
+      }
+    } catch (e) {}
   });
 
   // ⚠️ THE WHOLE ROW TOGGLES, not just the label and the 51px switch. A 51x31
@@ -1552,17 +1751,41 @@
   // so a hardcoded list would offer ones that are not there. Populated before
   // `loadSettings` can set the stored value, or the option would not exist
   // yet and the select would silently fall back to its first entry.
-  async function loadVoices() {
+  async function loadVoices(force) {
     const sel = $("voiceName");
-    if (!sel || sel.options.length) return;
+    if (!sel || (sel.options.length && !force)) return;
     try {
       const d = await (await fetch("/voices", { cache: "no-store" })).json();
-      for (const v of (d.voices || [])) {
-        const o = document.createElement("option");
-        o.value = o.textContent = v;
-        sel.appendChild(o);
+      voiceDefault = d.default || voiceDefault;
+      const keep = sel.value;
+      sel.textContent = "";
+      const group = (label, rows) => {
+        if (!rows.length) return null;
+        const g = document.createElement("optgroup");
+        g.label = label;
+        for (const r of rows) {
+          const o = document.createElement("option");
+          o.value = r.id;
+          o.textContent = r.name;
+          if (r.kind === "yours") o.dataset.kind = "yours";
+          g.appendChild(o);
+        }
+        sel.appendChild(g);
+        return g;
+      };
+      const natural = group("Natural", d.natural || []);
+      if (natural) {
+        const add = document.createElement("option");
+        add.value = ADD_VOICE;
+        add.textContent = "Add a voice…";
+        natural.appendChild(add);
       }
-    } catch (e) { /* server down: leave it empty rather than lie */ }
+      group("This Mac", (d.voices || []).map((v) => ({ id: v, name: v })));
+      showVoice(keep);
+      $("voiceAddRow").hidden = true;
+      voiceSays(d.natural_said || "");
+      if (d.natural_state === "fetching") watchFetch();
+    } catch (e) {}
   }
 
   // ── Commands ────────────────────────────────────────────────────────────
@@ -1764,10 +1987,22 @@
       menuLine("ms-head", "On this Mac");
       // ⚠️ THE SIZE IS SHOWN BECAUSE THE FIELD SHARES THE MEMORY. Too big
       // swaps rather than fails, which reads as going slow, not a bad pick.
-      for (const m of models.local || [])
-        modelMenu.appendChild(menuItem(m.name,
+      for (const m of models.local || []) {
+        const row = document.createElement("div"); row.className = "ms-row";
+        row.appendChild(menuItem(m.name,
           m.gb ? m.gb + " GB" + (m.tight ? " — tight here" : "") : "",
           m.id === models.current, () => chooseModel(m.id, false, m.licence)));
+        if (m.id !== models.current) {
+          const t = document.createElement("button");
+          t.type = "button"; t.className = "ms-x ms-del";
+          t.textContent = "delete";
+          t.title = "Moves it to the Trash";
+          t.setAttribute("aria-label", "Delete " + m.name);
+          t.addEventListener("click", (e) => { e.stopPropagation(); trashModel(m); });
+          row.appendChild(t);
+        }
+        modelMenu.appendChild(row);
+      }
       if (!(models.local || []).length)
         menuLine("ms-say", "No models in Ollama yet.");
       if ((models.connections || []).length) {
@@ -1817,6 +2052,23 @@
       await refreshModels();
       closeModelMenu();
     } catch (e) { say.textContent = "The server did not answer."; }
+  }
+
+  async function trashModel(m) {
+    if (!window.confirm("Delete " + m.name + "?\n\n" +
+        "It goes to the Trash" + (m.gb ? " (" + m.gb + " GB, freed when you " +
+        "empty the Trash)" : "") + ". " + NAME + " cannot use it again " +
+        "unless you take it back out of the Trash or download it again.")) return;
+    let said = "";
+    try {
+      const r = await fetch("/model/trash", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: m.name }) });
+      const d = await r.json().catch(() => ({}));
+      said = d.said || (r.ok ? "" : "That model could not be moved.");
+    } catch (e) { said = "The server did not answer."; }
+    await openModelMenu();
+    if (said) menuLine("ms-say", said);
   }
 
   async function forgetModel(c) {
@@ -2006,6 +2258,7 @@
       if (now === was) continue;
       if (el.type === "checkbox") el.checked = was; else el.value = was;
       saveSetting(id);
+      if (id === "voiceName") showVoice(was);
       if (id === "termOn") applyTerm();
       if (id === "avatarMode") applyAvatar(was);
       if (id === "notifyOn") {
@@ -2021,7 +2274,8 @@
     if (!cancel && dlg.contains(document.activeElement)) {
       document.activeElement.blur();
     }
-    if (cancel && dlg.id === "settings") revertSettings();
+    if (cancel && dlg.id === "settings") { revertSettings(); revertFolders(); }
+    if (dlg.id === "settings" && !cancel) mfAtOpen = null;
     if (dlg.id === "settings") settingsAtOpen = null;
     dlg.close();
   }
@@ -2066,6 +2320,8 @@
     $("settings").showModal();
     await loadSettings();           // the server is the truth, not the page
     if ($("settings").open) settingsAtOpen = snapshotSettings();
+    $("mfSaid").textContent = "";
+    mfAtOpen = await loadFolders();
   });
   $("closeSettings").addEventListener("click", () => closeSheet($("settings"), false));
   $("cancelSettings").addEventListener("click", () => closeSheet($("settings"), true));
@@ -2096,6 +2352,217 @@
 
   $("docClose").addEventListener("click", hideDoc);
 
+  let mfAtOpen = null;
+  let mfPoll = null;
+  let mfSamples = "";
+
+  function folderLine(f) {
+    if (f.state !== "ok") return f.why;
+    const bits = [];
+    if (f.sound) bits.push(f.sound + (f.sound === 1 ? " sound file" : " sound files"));
+    if (f.video) bits.push(f.video + (f.video === 1 ? " video" : " videos"));
+    if (f.other) bits.push(f.other + " that cannot play here");
+    return bits.join(" · ") || "Nothing here that plays";
+  }
+
+  function showFolders(d) {
+    const list = $("mfList");
+    list.textContent = "";
+    mfSamples = "";
+    for (const f of (d && d.folders) || []) {
+      const li = document.createElement("li");
+      const info = document.createElement("span");
+      const nm = document.createElement("span");
+      nm.className = "mf-name";
+      nm.textContent = f.label;
+      nm.title = f.path;
+      const how = document.createElement("p");
+      how.className = "hint";
+      how.textContent = folderLine(f);
+      info.appendChild(nm);
+      info.appendChild(how);
+      const btns = document.createElement("span");
+      btns.className = "mf-btns";
+      if (f.samples) {
+        mfSamples = f.path;
+        how.textContent = folderLine(f) + " — provided to start with";
+      }
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "pick";
+      rm.textContent = "Remove";
+      rm.addEventListener("click", () => changeFolders({ remove: f.path }));
+      btns.appendChild(rm);
+      li.appendChild(info);
+      li.appendChild(btns);
+      list.appendChild(li);
+    }
+    const offer = d && d.offer;
+    if (offer) {
+      const li = document.createElement("li");
+      const info = document.createElement("span");
+      const nm = document.createElement("span");
+      nm.className = "mf-name";
+      nm.textContent = "Samples";
+      const how = document.createElement("p");
+      how.className = "hint";
+      how.textContent = offer.fetching
+        ? `Fetching… about ${offer.mb} MB.`
+        : offer.error
+          ? `They could not be fetched (${offer.error}).`
+          : `A Popeye cartoon and Mozart's Symphony No. 40, to start with — about ${offer.mb} MB.`;
+      info.appendChild(nm);
+      info.appendChild(how);
+      const get = document.createElement("button");
+      get.type = "button";
+      get.className = "pick";
+      get.textContent = offer.error ? "Try again" : "Get";
+      get.disabled = Boolean(offer.fetching);
+      get.addEventListener("click", () => changeFolders({ samples: true }));
+      li.appendChild(info);
+      li.appendChild(get);
+      list.appendChild(li);
+      if (offer.fetching && !mfPoll) {
+        mfPoll = setTimeout(() => {
+          mfPoll = null;
+          if ($("settings").open) loadFolders();
+        }, 3000);
+      }
+    }
+    $("mfChooseLabel").textContent = mfSamples ? "Use your own folder" : "Add a folder";
+    if (d && d.capped) {
+      $("mfSaid").textContent = "Only the first 20,000 files are read.";
+    }
+  }
+
+  async function loadFolders() {
+    try {
+      const r = await fetch("/media/folders", { cache: "no-store" });
+      const d = await r.json();
+      showFolders(d);
+      return ((d && d.folders) || []).map((f) => f.path);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function changeFolders(body) {
+    try {
+      const r = await fetch("/media/folders", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body) });
+      const d = await r.json();
+      showFolders(d);
+      $("mfSaid").textContent = (d && (d.said || d.error)) || "";
+    } catch (e) {
+      $("mfSaid").textContent = "That did not reach the server.";
+    }
+  }
+
+  async function revertFolders() {
+    const was = mfAtOpen;
+    mfAtOpen = null;
+    if (!was) return;
+    const now = await loadFolders();
+    if (!now) return;
+    for (const p of now) {
+      if (!was.includes(p) && p !== mfSamples) await changeFolders({ remove: p });
+    }
+    for (const p of was) if (!now.includes(p)) await changeFolders({ add: p });
+  }
+
+  $("mfChoose").addEventListener("click", async () => {
+    $("mfSaid").textContent = "Choose a folder in the window that opens.";
+    $("mfChoose").disabled = true;
+    await changeFolders({ choose: true });
+    $("mfChoose").disabled = false;
+  });
+
+  let mediaFound = [], mediaTimer = null;
+
+  async function loadFiles(q) {
+    const says = $("mediaSays"), list = $("mediaFiles");
+    try {
+      const u = "/media/files" + (q ? "?q=" + encodeURIComponent(q) : "");
+      const d = await (await fetch(u, { cache: "no-store" })).json();
+      mediaFound = (d && d.files) || [];
+    } catch (e) {
+      says.textContent = "Your media folders could not be read.";
+      return;
+    }
+    list.textContent = "";
+    for (const f of mediaFound) {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      const k = document.createElement("span");
+      k.className = "mf-kind";
+      k.textContent = f.kind === "video" ? "▶︎" : f.kind === "sound" ? "♪" : "–";
+      const t = document.createElement("span");
+      t.textContent = f.title;
+      const w = document.createElement("span");
+      w.className = "mf-where";
+      w.textContent = (f.where ? f.folder + " / " + f.where : f.folder)
+        + (f.kind === "other" ? " · cannot play here" : "");
+      b.appendChild(k);
+      b.appendChild(t);
+      b.appendChild(w);
+      b.addEventListener("click", () => openFile(f.id));
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+    says.textContent = mediaFound.length
+      ? (q ? mediaFound.length + " found." : "Choose one to play.")
+      : (q ? "Nothing matches."
+           : "Nothing here yet. Add a folder in Settings → Media folders.");
+  }
+
+  async function openFile(id) {
+    try {
+      const r = await fetch("/media/play", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: id }) });
+      const d = await r.json();
+      $("mediaSays").textContent = (d && (d.said || d.error)) || "";
+      if (d && d.play_video) {
+        $("mediaSheet").close();
+        showFilm(d.play_video);
+      } else if (d && d.playing) {
+        $("mediaSheet").close();
+      }
+      refreshNowPlaying();
+    } catch (e) {
+      $("mediaSays").textContent = "That did not reach the server.";
+    }
+  }
+
+  $("cmdMedia").addEventListener("click", () => {
+    closeSheet($("commands"), false);
+    $("mediaFind").value = "";
+    $("mediaFiles").textContent = "";
+    $("mediaSays").textContent = "Reading your folders…";
+    $("mediaSheet").showModal();
+    loadFiles("");
+  });
+  $("mediaFind").addEventListener("input", () => {
+    clearTimeout(mediaTimer);
+    mediaTimer = setTimeout(() => loadFiles($("mediaFind").value.trim()), 200);
+  });
+  $("mediaFind").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    if (mediaFound.length) openFile(mediaFound[0].id);
+  });
+  $("closeMedia").addEventListener("click", () => $("mediaSheet").close());
+  $("mediaSheet").addEventListener("click", (e) => {
+    const dlg = $("mediaSheet");
+    if (e.target !== dlg) return;
+    const r = dlg.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right
+                && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (!inside) dlg.close();
+  });
+
   // ── What is playing ─────────────────────────────────────────────────────
   // ⚠️ POLLED, NOT PUSHED, and 4s rather than 1s. Audio state changes only
   // when somebody changes it, so this is a cheap read on a loopback socket —
@@ -2117,6 +2584,12 @@
     }
   }
 
+  function npLabel(x, state) {
+    const kind = { music: "Music", podcast: "Podcast" }[x.kind] || "Radio";
+    return [kind, state, x.preset, x.name].filter(Boolean).join(" · ");
+  }
+  let npLast = null;
+
   // ⚠️ PAUSED IS ITS OWN STATE, from the server. `/playing` answers "is sound
   // coming out", so a paused station is not in it; `paused` carries it, and
   // the label stays up with Play enabled instead of vanishing.
@@ -2129,8 +2602,8 @@
     // returning to "Paused" — which looks like the button did nothing.
     const note = held && npNote && Date.now() < npNote.until ? npNote.text : "";
     if (x) {
-      $("npWhat").textContent = note || ((tuning ? "Tuning · " : held ? "Paused · " : "")
-        + (x.preset ? x.preset + " · " : "") + x.name);
+      npLast = x;
+      $("npWhat").textContent = note || npLabel(x, tuning ? "Tuning" : held ? "Paused" : "");
       $("npWhat").title = $("npWhat").textContent;
     }
     $("nowplaying").hidden = !x;
@@ -2146,9 +2619,8 @@
     // ⚠️ STOP STAYS PRESSABLE WHILE PLAY TUNES. A stream can take up to 12 s
     // to start; locking every button for that long left no way out.
     for (const id of ["npPlay", "npPause"]) $(id).disabled = true;
-    if (path === "/resume") {
-      $("npWhat").textContent = "Tuning · " + $("npWhat").textContent
-        .replace(/^(Paused|Tuning) · /, "");
+    if (path === "/resume" && npLast && (npLast.kind || "radio") === "radio") {
+      $("npWhat").textContent = npLabel(npLast, "Tuning");
     }
     try {
       const r = await fetch(path, { method: "POST",
@@ -2197,7 +2669,7 @@
   let stPresetsOnly = false;
   let stDropSearch = false;
   let stFoundSig = "";
-  let stMusicWas = false;
+  let stRadioWas = false;
 
   function stRow(label, name, extra, onPick) {
     const li = document.createElement("li");
@@ -2245,8 +2717,14 @@
       const d = await r.json();
       const found = (d && d.stations) || [];
       const pres = (d && d.presets) || [];
+      const on = (d && d.playing) || (d && d.paused) || null;
+      if (on && on.kind && on.kind !== "radio") {
+        stRadioWas = false;
+        $("stations").hidden = true;
+        return;
+      }
       const playing = d && d.playing && d.playing.name;
-      const musicOn = !!(playing || (d && d.paused && d.paused.name));
+      const radioOn = !!(playing || (d && d.paused && d.paused.name));
       // ⚠️ A SEARCH OVERWRITES THE PRESETS; NO SEARCH MEANS ONLY PRESETS.
       // What decides it is whether there IS a held search, not whether
       // something is playing: keyed on playing, presets would hide a fresh
@@ -2275,9 +2753,9 @@
       // ⚠️ Music starting again re-opens a list that Stop closed — otherwise
       // a preset played by voice after a Stop would leave the presets hidden,
       // because their signature has not changed since they were dismissed.
-      if (musicOn && !stMusicWas) stClosed = false;
-      stMusicWas = musicOn;
-      if (usePresets && !musicOn) { $("stations").hidden = true; return; }
+      if (radioOn && !stRadioWas) stClosed = false;
+      stRadioWas = radioOn;
+      if (usePresets && !radioOn) { $("stations").hidden = true; return; }
       const rows = usePresets ? pres : found;
       if (!rows.length) { $("stations").hidden = true; return; }
 
@@ -2371,6 +2849,165 @@
     }, 900);
     await ask(v);
   });
+
+  const HOLD_MS = 350;
+  const entryEl = $("entry"), composerEl = $("composer");
+  if (!(navigator.mediaDevices && window.MediaRecorder))
+    entryEl.placeholder = "Type something";
+  const ENTRY_HINT = entryEl.placeholder;
+  let holdTimer = null, holdUndo = null, dict = null, hintTimer = null;
+  let spaceTaken = false;
+
+  function dictHint(text, cls) {
+    clearTimeout(hintTimer);
+    composerEl.classList.remove("listening", "writing");
+    if (cls) composerEl.classList.add(cls);
+    entryEl.placeholder = text || ENTRY_HINT;
+  }
+  function dictNote(text) {
+    dictHint(text);
+    hintTimer = setTimeout(() => { entryEl.placeholder = ENTRY_HINT; }, 4000);
+  }
+
+  function dictAllowed() {
+    const a = document.activeElement;
+    if (a !== entryEl && a !== document.body && a !== null) return false;
+    if (!SERVED || entryEl.offsetParent === null) return false;
+    if (document.querySelector("dialog[open]")) return false;
+    return !!(navigator.mediaDevices && window.MediaRecorder);
+  }
+
+  function cancelHold() { clearTimeout(holdTimer); holdTimer = null; holdUndo = null; }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== " ") {
+      if (holdTimer) cancelHold();
+      if (e.key === "Escape" && dict) { e.preventDefault(); stopDictation(false); }
+      return;
+    }
+    if (spaceTaken || holdTimer) { e.preventDefault(); return; }
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    if (!dictAllowed()) return;
+    if (document.activeElement === entryEl) {
+      const v = entryEl.value, a = entryEl.selectionStart ?? v.length,
+            b = entryEl.selectionEnd ?? v.length;
+      holdUndo = { before: v, a, b, after: v.slice(0, a) + " " + v.slice(b) };
+    } else {
+      e.preventDefault();
+      entryEl.focus();
+    }
+    holdTimer = setTimeout(startDictation, HOLD_MS);
+  }, true);
+
+  document.addEventListener("keyup", (e) => {
+    if (e.key !== " ") return;
+    if (holdTimer) { cancelHold(); return; }
+    if (spaceTaken) { e.preventDefault(); spaceTaken = false; }
+    if (dict) stopDictation(true);
+  }, true);
+  window.addEventListener("blur", () => {
+    cancelHold(); spaceTaken = false;
+    if (dict) stopDictation(true);
+  });
+
+  async function startDictation() {
+    holdTimer = null;
+    spaceTaken = true;
+    const u = holdUndo; holdUndo = null;
+    if (u && entryEl.value === u.after) {
+      entryEl.value = u.before;
+      entryEl.setSelectionRange(u.a, u.b);
+    }
+    const d = dict = { parts: [], t0: Date.now(), stream: null, rec: null,
+                       release: false, keep: false };
+    if (inflight) interrupt();
+    fetch("/listen/start", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    dictHint("Opening the microphone…", "listening");
+    try {
+      d.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      if (dict === d) dict = null;
+      dictHint();
+      say(err && err.name === "NotAllowedError"
+        ? "The microphone is not allowed for this page. Safari › Settings for This Website › Microphone."
+        : "There is no microphone to listen with.", true);
+      return;
+    }
+    if (d.release) {
+      d.stream.getTracks().forEach((t) => t.stop());
+      if (Date.now() - d.t0 > 1500)
+        dictNote("The microphone is ready. Hold the space bar while you talk.");
+      return;
+    }
+    try {
+      d.rec = new MediaRecorder(d.stream);
+    } catch (err) {
+      d.stream.getTracks().forEach((t) => t.stop());
+      dict = null; dictHint();
+      say("This browser cannot record here.", true);
+      return;
+    }
+    d.rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) d.parts.push(ev.data); };
+    d.rec.onstop = () => finishDictation(d);
+    d.rec.start();
+    dictHint("Listening… let go of the space bar when you are done", "listening");
+  }
+
+  function stopDictation(keep) {
+    const d = dict;
+    if (!d) return;
+    dict = null;
+    d.release = true; d.keep = keep;
+    if (d.rec && d.rec.state !== "inactive") d.rec.stop();
+    if (!keep || !d.rec) dictHint();
+  }
+
+  async function finishDictation(d) {
+    d.stream.getTracks().forEach((t) => t.stop());
+    if (dict === d) dict = null;
+    if (!d.keep) { dictHint(); return; }
+    const blob = new Blob(d.parts, { type: (d.rec && d.rec.mimeType) || "audio/mp4" });
+    if (!blob.size || Date.now() - d.t0 < 600) { dictHint(); return; }
+    dictHint("Writing down what you said…", "writing");
+    let got;
+    try {
+      const b64 = await new Promise((ok, no) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).split(",")[1] || "");
+        r.onerror = no;
+        r.readAsDataURL(blob);
+      });
+      const res = await fetch("/listen", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio: b64, locale: navigator.language || "en-US" })
+      });
+      got = await res.json();
+    } catch (e) {
+      got = { error: "I could not reach the recognizer." };
+    }
+    dictHint();
+    if (got && typeof got.text === "string") {
+      if (got.text) putInEntry(got.text);
+      else dictNote("I did not catch anything. Hold the space bar and talk.");
+      return;
+    }
+    say(got && got.code === "denied"
+      ? "Speech Recognition is not allowed for Listening. System Settings › Privacy & Security › Speech Recognition."
+      : (got && got.error) || "That was not written down.", true);
+  }
+
+  function putInEntry(text) {
+    const v = entryEl.value;
+    const a = entryEl.selectionStart ?? v.length, b = entryEl.selectionEnd ?? v.length;
+    const pre = v.slice(0, a), post = v.slice(b);
+    const lead = pre && !/\s$/.test(pre) ? " " : "";
+    const trail = post && !/^\s/.test(post) ? " " : "";
+    entryEl.value = pre + lead + text + trail + post;
+    const at = (pre + lead + text).length;
+    entryEl.focus();
+    entryEl.setSelectionRange(at, at);
+  }
 
   renderTerminal();
   if (!isMac) $("macOnly").textContent = "On a Mac only.";
@@ -2648,7 +3285,8 @@
   // animation uses — Pullback carries sleep z's and River has no axolotl in
   // it, neither of which survives being frozen.
   function stillFor(state) {
-    if (avatarMode !== "still") return;
+    if (avatarMode === "off") return;
+    if (avatarMode !== "still" && !avatar.classList.contains("behind-film")) return;
     const img = $("avatarStill");
     if (!img) return;
     const next = "assets/stills/" + encodeURIComponent(state) + ".png";
@@ -2704,20 +3342,114 @@
   const filmEl = $("film"), filmVideo = $("filmVideo"),
         filmCredit = $("filmCredit");
 
+  let filmUrl = null, filmSent = 0;
+
+  function keepFilmPlace(ended) {
+    if (!filmUrl || reel.length) return;
+    const length = filmVideo.duration;
+    const at = ended ? length : filmVideo.currentTime;
+    if (!Number.isFinite(at) || (!ended && at <= 0)) return;
+    filmSent = Date.now();
+    fetch("/media/position", { method: "POST", keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: filmUrl, at: at,
+                             length: Number.isFinite(length) ? length : null }) })
+      .catch(() => {});
+  }
+
   function showFilm(p) {
     if (!p || !p.url) return;
+    keepFilmPlace();
+    reel = []; reelAt = 0;
+    filmVideo.muted = false;
+    filmUrl = p.url;
+    filmSent = Date.now();
     filmVideo.src = p.url;
+    if (p.start > 0) {
+      filmVideo.addEventListener("loadedmetadata", () => {
+        if (p.start < filmVideo.duration) filmVideo.currentTime = p.start;
+      }, { once: true });
+    }
     filmCredit.textContent =
-      [p.title, p.licence, p.megabytes ? p.megabytes + " MB" : null]
+      [p.title, p.licence, p.from, p.megabytes ? p.megabytes + " MB" : null]
         .filter(Boolean).join("  ·  ");
+    filmCredit.title = filmCredit.textContent;
     filmEl.classList.add("on");
+    dockFilm();
     const go = filmVideo.play();
-    if (go && go.catch) go.catch(() => { /* user can press play */ });
+    if (go && go.then) go.then(() => { if (!inPip()) enterPip(); },
+                               () => {});
     // ⚠️ HIDDEN, SO THE FRAME STOPS BEING PAINTED. A film and an animation at
     // once on an Intel machine with no GPU is how both stutter, and the avatar
     // is an iframe, so hiding it is what stops the competition.
     avatar.classList.add("behind-film");
+    stillFor(avatar.dataset.clip || "idle");
   }
+
+  function filmReport() {
+    if (!filmEl.classList.contains("on")) return null;
+    return { state: filmVideo.paused ? "paused" : "playing",
+             title: (filmCredit.textContent || "").split("  ·  ")[0] };
+  }
+
+  function filmDo(what) {
+    if (!filmEl.classList.contains("on")) return;
+    if (what === "pause") filmVideo.pause();
+    else if (what === "play") {
+      const go = filmVideo.play();
+      if (go && go.catch) go.catch(() => {});
+    }
+  }
+
+  function dockFilm() {
+    document.body.classList.toggle("film-docked",
+      filmEl.classList.contains("on") && !filmEl.classList.contains("pip-on"));
+  }
+
+  const canPip = !!(document.pictureInPictureEnabled
+    || (filmVideo.webkitSupportsPresentationMode
+        && filmVideo.webkitSupportsPresentationMode("picture-in-picture")));
+
+  function inPip() {
+    return document.pictureInPictureElement === filmVideo
+      || filmVideo.webkitPresentationMode === "picture-in-picture";
+  }
+
+  async function enterPip() {
+    if (!canPip) return;
+    try {
+      if (filmVideo.requestPictureInPicture) await filmVideo.requestPictureInPicture();
+      else filmVideo.webkitSetPresentationMode("picture-in-picture");
+    } catch (e) {}
+  }
+
+  function leavePip() {
+    try {
+      if (document.pictureInPictureElement === filmVideo) {
+        document.exitPictureInPicture().catch(() => {});
+      } else if (filmVideo.webkitPresentationMode === "picture-in-picture") {
+        filmVideo.webkitSetPresentationMode("inline");
+      }
+    } catch (e) {}
+  }
+
+  function pipChanged() {
+    const on = inPip();
+    filmEl.classList.toggle("pip-on", on);
+    dockFilm();
+    if (!on && filmEl.classList.contains("on") && filmVideo.paused
+        && !reel.length) closeFilm();
+  }
+  filmVideo.addEventListener("enterpictureinpicture", pipChanged);
+  filmVideo.addEventListener("leavepictureinpicture", pipChanged);
+  filmVideo.addEventListener("webkitpresentationmodechanged", pipChanged);
+  filmVideo.addEventListener("timeupdate", () => {
+    if (Date.now() - filmSent > 15000) keepFilmPlace();
+  });
+  filmVideo.addEventListener("pause", () => {
+    if (!filmVideo.ended) keepFilmPlace();
+  });
+  window.addEventListener("pagehide", () => keepFilmPlace());
 
   // ── The reel ────────────────────────────────────────────────────────────
   // Silent-era shorts and cartoons, looping, MUTED, so they can play at the
@@ -2735,11 +3467,15 @@
 
   function showReel(items) {
     if (!items || !items.length) return;
+    keepFilmPlace();
+    filmUrl = null;
     reel = items; reelAt = 0;
     filmVideo.muted = true;      // before src, so the first frame is silent
     playReelItem();
     filmEl.classList.add("on");
+    dockFilm();
     avatar.classList.add("behind-film");
+    stillFor(avatar.dataset.clip || "idle");
   }
 
   function playReelItem() {
@@ -2749,6 +3485,7 @@
     filmCredit.textContent =
       [it.title, it.licence, "muted — the radio keeps playing"]
         .filter(Boolean).join("  ·  ");
+    filmCredit.title = filmCredit.textContent;
     const go = filmVideo.play();
     if (go && go.catch) go.catch(() => { /* user can press play */ });
   }
@@ -2761,7 +3498,11 @@
   }
 
   function closeFilm() {
-    filmEl.classList.remove("on");
+    keepFilmPlace();
+    filmUrl = null;
+    leavePip();
+    filmEl.classList.remove("on", "pip-on");
+    dockFilm();
     filmVideo.pause();
     // ⚠️ Emptied, not just paused. A held <video> keeps its buffer and its
     // decoder; leaving it loaded costs memory for a film nobody is watching.
@@ -2778,10 +3519,9 @@
   // ⚠️ A REEL ADVANCES; A SINGLE FILM CLOSES. The one `ended` listener has to
   // serve both, and defaulting to close would end the loop after one short.
   filmVideo.addEventListener("ended", () => {
+    keepFilmPlace(true);
+    filmUrl = null;
     if (!advanceReel()) closeFilm();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && filmEl.classList.contains("on")) closeFilm();
   });
 
   function showExpression(x) {

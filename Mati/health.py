@@ -69,8 +69,8 @@ def facts(db_path=None, service=None):
         out["passages_unread"] = _one(
             conn, "SELECT COUNT(*) FROM study_queue WHERE studied IS NULL")
         out["times_refused_a_memory"] = _one(conn, "SELECT COUNT(*) FROM refusals")
-        # The gate: how settled Mati has been lately, and how often it kept
-        # what it said. A trend, not a single reading.
+        # How settled Mati has been lately, and how often it kept what it
+        # said. A trend, not a single reading.
         try:
             rows = conn.execute(
                 "SELECT coherence, kept FROM gate_log "

@@ -88,6 +88,15 @@ _STOP = re.compile(
     # before punctuation.
     r"|\b(enough|quiet)\b\s*(?:already|please|now)?\s*[.!]*\s*$",
     re.I)
+_PAUSE = re.compile(r"\bpause\b", re.I)
+_RESUME = re.compile(
+    r"^\s*(?:please\s+|ok(?:ay)?,?\s+|now\s+)?"
+    r"(?:resume|unpause|un-pause|(?:keep|continue|carry on|go on)\s+playing)"
+    r"(?:\s+(?:it|that|this|the\s+\w+(?:\s+\w+)?|my\s+\w+))?"
+    r"(?:,?\s+(?:please|now))?\s*[.!]*\s*$", re.I)
+_BARE_PLAY = re.compile(
+    r"^\s*(?:please\s+)?play(?:\s+(?:it|that))?(?:,?\s+please)?\s*[.!]*\s*$",
+    re.I)
 
 # How long a message may be and still be a bare CONTROL command.
 #
@@ -117,6 +126,55 @@ _REVIEWS = re.compile(
 _RATE = re.compile(
     r"\b(rate|give)\b.{0,40}?\b(\d(?:\.\d)?)\s*stars?\b", re.I)
 
+_END = r"\s*[.!]?\s*$"
+_ADD_FOLDER = re.compile(
+    r"^\s*(?:please\s+)?(?:add|use|include)\s+(?P<path>[~/].*?)\s+"
+    r"(?:to|as|for)\s+(?:my\s+|a\s+)?media(?:\s+folders?)?" + _END, re.I)
+_SET_FOLDER = re.compile(
+    r"^\s*(?:my\s+media\s+folder\s+is|set\s+my\s+media\s+folder\s+(?:to|as)"
+    r"|use\s+my\s+media\s+folder\s+at)\s+(?P<path>[~/].*?)" + _END, re.I)
+_REMOVE_FOLDER = re.compile(
+    r"^\s*(?:please\s+)?(?:remove|drop|take)\s+(?P<path>.+?)\s+"
+    r"(?:from|out\s+of|off)\s+my\s+media\s+folders?" + _END, re.I)
+_FORGET_FOLDERS = re.compile(
+    r"^\s*(?:please\s+)?(?:forget|clear|remove)\s+(?:all\s+)?(?:of\s+)?"
+    r"my\s+media\s+folders?" + _END, re.I)
+_LIST_MINE = re.compile(
+    r"\bwhat(?:'s|\s+is|\s+do\s+i\s+have)\s+in\s+my\s+(?:media\s+)?"
+    r"(?:folders?|files)\b"
+    r"|\bwhat\s+(?:media|films|movies|music|songs|videos)\s+do\s+i\s+have\b"
+    r"|^\s*(?:list|show(?:\s+me)?|open)\s+my\s+(?:media(?:\s+folders?)?|files"
+    r"|media\s+files)\s*[.!?]?\s*$", re.I)
+_MINE_STRONG = re.compile(
+    r"\b(?:from|off)\s+my\s+(?:own\s+)?(?:media\s+)?"
+    r"(?:folders?|files|drive|mac|computer|disk|hard\s+drive)\b"
+    r"|\b(?:in|on)\s+my\s+(?:own\s+)?(?:media\s+)?"
+    r"(?:folders?|files|drive|disk|hard\s+drive)\b"
+    r"|\bfrom\s+(?:my\s+)?media\s+folders?\b"
+    r"|\bmy\s+(?:own\s+)?(?:media(?:\s+files)?|files)\b", re.I)
+_MINE_SOFT = re.compile(
+    r"\bmy\s+(?:own\s+)?(?:[\w'-]+\s+){0,2}?"
+    r"(?:music|songs?|tracks?|albums?|movies|films?|videos?|recordings?"
+    r"|mp3s?)\b", re.I)
+_MINE_VIDEO = re.compile(
+    r"\b(?:watch|movies?|films?|videos?|clips?|footage|documentar(?:y|ies)"
+    r"|home\s+movies)\b", re.I)
+_MINE_SOUND = re.compile(
+    r"\b(?:listen|music|songs?|tracks?|albums?|recordings?|mp3s?|audiobooks?"
+    r"|podcasts?)\b", re.I)
+
+
+def _mine_request(t, strength):
+    rest = _MINE_STRONG.sub(" ", t) if strength == "strong" else t
+    rest = re.sub(r"\bmy\s+(?:own\s+)?", " ", rest, flags=re.I)
+    rest = re.sub(r"^\s*(?:please\s+)?open\b", "play", rest, flags=re.I)
+    want = _subject(rest)
+    if want and _ASKING.match(want):
+        want = ""
+    kind = ("video" if _MINE_VIDEO.search(t)
+            else "sound" if _MINE_SOUND.search(t) else None)
+    return want, kind
+
 # ── the kinds, each with the words that actually name it ─────────────────────
 # ⚠️ ORDER MATTERS AND IS DELIBERATE. `film` is checked before `track` because
 # "play the movie theme" is about a film only if nothing more specific is
@@ -145,6 +203,12 @@ KINDS = (
         r"\b(song|songs|track|tracks|album|albums|music|musica|"
         r"m[uú]sica|artist|band)\b", re.I)),
 )
+
+_RADIO_WORDS = dict(KINDS)["radio"]
+
+_FROM_START = re.compile(
+    r"\s*(?:\bagain\s+)?\bfrom\s+the\s+(?:very\s+)?(?:beginning|start|top)\b"
+    r"|\s*\bfrom\s+scratch\b|\s*\bstart(?:ing)?\s+(?:it\s+)?over\b", re.I)
 
 # Genre words strongly imply a stream rather than a library search, because the
 # library is one person's collection and a genre is a whole station.
@@ -250,8 +314,13 @@ _SAVE_PRESET = re.compile(
 # ⚠️ NOT WHEN A NUMBER FOLLOWS. Without the lookahead this matched the bare
 # word "preset" in "play preset 3" and answered with the list.
 _LIST_PRESETS = re.compile(
-    r"\b(?:what(?:'s| is| are)?\s+)?(?:my\s+)?presets?\b(?!\s*#?\s*\d)"
-    r"|\bwhat(?:'s| is)? on (?:my )?(?:presets|buttons)\b", re.I)
+    r"^\s*(?:my\s+|the\s+)?presets?\s*[?.!]*\s*$"
+    r"|\b(?:what|which)(?:'s|\s+is|\s+are)?\s+(?:on\s+)?(?:my\s+|the\s+|"
+    r"all\s+(?:of\s+)?(?:my\s+|the\s+)?)?(?:presets|buttons)\b"
+    r"|\b(?:what|which)\s+presets\b"
+    r"|\b(?:list|show|read|tell|give|go\s+through|run\s+through|remember|"
+    r"recall|know)\s+(?:me\s+|us\s+)?(?:out\s+)?(?:my\s+|the\s+|all\s+"
+    r"(?:of\s+)?(?:my\s+|the\s+)?)presets\b", re.I)
 
 # ── Moving through what a search found ───────────────────────────────────────
 # ⚠️ Some people say "station" instead of "preset". `_PLAY_PRESET` already
@@ -465,6 +534,14 @@ def hears(text):
     Returns a dict with `verb`, and for a play request either a definite
     `kind` or `kind=None`, which means ASK.
     """
+    req = _hears(text)
+    if (req and req.get("verb") == "play"
+            and _BARE_PLAY.match(" ".join((text or "").split()))):
+        return {"verb": "resume", "or_else": req}
+    return req
+
+
+def _hears(text):
     t = " ".join((text or "").split())
     if not t:
         return None
@@ -474,6 +551,20 @@ def hears(text):
     # happens to use the word, not an instruction. Checked once here rather
     # than at each branch so a later control verb cannot forget it.
     terse = len(t.split()) <= _CONTROL_MAX_WORDS
+
+    m = _SET_FOLDER.match(t)
+    if m:
+        return {"verb": "folder_set", "path": m.group("path")}
+    m = _ADD_FOLDER.match(t)
+    if m:
+        return {"verb": "folder_add", "path": m.group("path")}
+    if _FORGET_FOLDERS.match(t):
+        return {"verb": "folders_forget"}
+    m = _REMOVE_FOLDER.match(t)
+    if m:
+        return {"verb": "folder_remove", "path": m.group("path")}
+    if _LIST_MINE.search(t):
+        return {"verb": "mine_list"}
 
     if terse and _WHAT.search(t):
         return {"verb": "what"}
@@ -492,6 +583,11 @@ def hears(text):
     # start audio, and the distinction is the whole point of the guard.
     if _PLAYLISTS.search(t) and not _STARTS.search(t):
         return {"verb": "playlists"}
+    if _RESUME.match(t):
+        return {"verb": "resume"}
+    if (terse and _PAUSE.search(t) and not re.search(r"\bstop\b", t, re.I)
+            and not re.search(r"\bplay\b(?!ing)", t, re.I)):
+        return {"verb": "pause"}
     # ⚠️ Stop is checked before play so "stop playing" is a stop.
     if terse and _STOP.search(t) and not re.search(r"\bplay\b(?!ing)", t, re.I):
         return {"verb": "stop"}
@@ -577,6 +673,19 @@ def hears(text):
     if _asking_about(t):
         return None
 
+    restart = bool(_FROM_START.search(t))
+    if restart:
+        t = " ".join(_FROM_START.sub(" ", t).split())
+
+    if _MINE_STRONG.search(t) and (
+            _PLAY.search(t)
+            or re.match(r"^\s*(?:please\s+)?open\b", t, re.I)):
+        want, mk = _mine_request(t, "strong")
+        return {"verb": "play", "kind": "local", "what": want,
+                "mine": "strong", "mine_what": want, "mine_kind": mk,
+                "feature": None, "documentary": None, "genre": None,
+                "restart": restart}
+
     if not _PLAY.search(t):
         return None
 
@@ -609,6 +718,10 @@ def hears(text):
              for m in [pat.search(t)] if m]
     kind = min(_hits)[1] if _hits else None
     subject = _subject(t)
+    music = kind == "track"
+    if subject and re.fullmatch(r"(?:some\s+)?(?:music|songs?)\s+(?:on|from)"
+                                r"\s+(?:the\s+)?radio", subject, re.I):
+        subject, kind = "", "radio"
 
     # "watch" can only mean pictures; "listen to" can only mean sound.
     if kind is None and re.search(r"\bwatch\b", t, re.I):
@@ -633,11 +746,20 @@ def hears(text):
                              r"pel[ií]cula|pel[ií]culas|cine)\b", t, re.I))
     documentary = bool(re.search(r"\bdocumentar(?:y|ies)\b", t, re.I))
 
-    return {"verb": "play", "kind": kind, "what": subject,
-            "feature": feature if kind == "film" else None,
-            "documentary": documentary if kind == "film" else None,
-            "genre": (_GENRE.search(t).group(1).lower()
-                      if _GENRE.search(t) else None)}
+    out = {"verb": "play", "kind": kind, "what": subject, "restart": restart,
+           "feature": feature if kind == "film" else None,
+           "documentary": documentary if kind == "film" else None,
+           "genre": (_GENRE.search(t).group(1).lower()
+                     if _GENRE.search(t) else None)}
+    if _MINE_SOFT.search(t):
+        want, mk = _mine_request(t, "soft")
+        out.update(mine="soft", mine_what=want, mine_kind=mk)
+    elif not subject and not out["genre"]:
+        if kind == "film" and not documentary:
+            out["folder"] = "video"
+        elif music and not _RADIO_WORDS.search(t):
+            out["folder"] = "sound"
+    return out
 
 
 # ── routing ──────────────────────────────────────────────────────────────────
@@ -724,12 +846,35 @@ def _ask_which(req):
 
 def answer(req, db_path=None):
     """Do it, and say what was done. Returns a sentence, or None."""
+    said = _answer(req, db_path=db_path)
+    if isinstance(said, dict) and said.get("play_video"):
+        from . import positions
+        said = positions.attach(said, restart=bool((req or {}).get("restart")))
+    return said
+
+
+def _answer(req, db_path=None):
     if not req:
         return None
     verb = req.get("verb")
 
     if verb == "what":
         return now_playing_line(db_path=db_path) or "Nothing is playing."
+
+    if verb in ("folder_add", "folder_set", "folder_remove", "folders_forget",
+                "mine_list"):
+        from . import local_media as L
+        if verb == "folder_add":
+            return L.add_folder(req.get("path"))[1]
+        if verb == "folder_set":
+            return L.set_folder(req.get("path"))[1]
+        if verb == "folder_remove":
+            return L.remove_folder(req.get("path"))[1]
+        if verb == "folders_forget":
+            return ("I will not read any media folders now. Nothing in them "
+                    "was touched." if L.forget_folders()
+                    else "No media folder was chosen.")
+        return L.describe()
 
     # ⚠️ PLAYLISTS, REVIEWS AND RATINGS ARE DECLINED AT THE DOOR. All three
     # would read Music.app, and all three belong to the streaming-library shape
@@ -791,6 +936,12 @@ def answer(req, db_path=None):
     if verb == "stop":
         return stop_all(db_path=db_path)
 
+    if verb == "pause":
+        return _pause(req.get("film"))
+
+    if verb == "resume":
+        return _resume(req, db_path=db_path)
+
     if verb in ("louder", "softer"):
         from . import radio
         cur = radio.volume()
@@ -807,6 +958,19 @@ def answer(req, db_path=None):
     slot = req.get("slot")
     if slot is not None:
         return _play_preset(slot, db_path=db_path)
+
+    mine = req.get("mine")
+    try:
+        if mine in ("strong", "soft"):
+            return _play_mine(req, db_path=db_path)
+        if req.get("folder"):
+            return _play_mine(dict(req, mine_kind=req["folder"], mine_what=""),
+                              db_path=db_path)
+        own = _own_copy(req, db_path=db_path)
+        if own is not None:
+            return own
+    except Exception as e:
+        return f"I could not start that ({type(e).__name__})."
 
     kind = req.get("kind")
     if kind is None:
@@ -837,6 +1001,64 @@ def answer(req, db_path=None):
         # ⚠️ One backend failing is one sentence, never a broken turn.
         return f"I could not start that ({type(e).__name__})."
     return None
+
+
+def _play_mine(req, db_path=None):
+    from . import local_media as L
+    kind = req.get("mine_kind")
+    if not L.folders():
+        return ("Which folder are your files in? Add one in Settings → Media "
+                "folders, or say “add ~/Movies to my media folders”."
+                + (" For a station, say “play the radio”."
+                   if kind == "sound" else ""))
+    r = L.reading()
+    away = " ".join(n["why"] for n in r["notes"] if n["state"] != "ok")
+    if not r["items"]:
+        return away or "Your media folders have nothing in them I can play."
+    want = (req.get("mine_what") or "").strip()
+    samples = (" That is one of the samples; choose a folder of your own in "
+               "Settings → Media folders." if L.only_samples() else "")
+    if want:
+        it = L.find(want, kind=kind)
+        if it is None:
+            return (f"Nothing in your media folders matches “{want}”."
+                    + (f" {away}" if away else "")
+                    + " Say “what's in my media folder” to hear what is "
+                      "there.")
+        return L.play(it, db_path=db_path)
+    if kind == "video":
+        vids = [it for it in r["items"] if it["kind"] == "video"]
+        if not vids:
+            return ("There are no videos I can play in your media folders. "
+                    "Name a film, or say “play some old films”, and I will "
+                    "look on archive.org.")
+        if len(vids) == 1:
+            return L.play(vids[0], db_path=db_path, note=samples)
+        names = [it["title"] for it in vids]
+        whose = "The samples have" if L.only_samples() else "You have"
+        return (f"{whose} {len(names)} videos — which one? For example: "
+                f"{'; '.join(names[:4])}.")
+    it = L.any_of("sound")
+    if it is None:
+        return ("There is no music in your media folders. For a station, "
+                "say “play the radio”.")
+    return L.play(it, db_path=db_path,
+                  note=samples or " Picked at random — name one to choose.")
+
+
+def _own_copy(req, db_path=None):
+    what = (req.get("what") or "").strip()
+    kind = req.get("kind")
+    if not what or kind not in (None, "track", "film") or _GENRE.fullmatch(what):
+        return None
+    from . import local_media as L
+    if not L.folders():
+        return None
+    it = L.find(what, kind={"film": "video", "track": "sound"}.get(kind),
+                strict=True)
+    if it is None or it["kind"] == "other":
+        return None
+    return L.play(it, db_path=db_path)
 
 
 def _play_radio(req, db_path=None):
@@ -1100,6 +1322,10 @@ def _find_podcast(what):
     return f"{eps[0]['title']} — {s['title']}."
 
 
+_ARCHIVE_ONLY = {"old", "classic", "vintage", "archive", "the archive",
+                 "archive org", "public domain"}
+
+
 def _find_film(what, feature=None, documentary=None):
     """⚠️ Openly-licensed only, and the app plays it — see archive_org.
 
@@ -1114,6 +1340,9 @@ def _find_film(what, feature=None, documentary=None):
     different intent, and `feature` is which word was used.
     """
     from . import archive_org as A
+
+    if (what or "").strip().lower() in _ARCHIVE_ONLY:
+        what = ""
 
     # ⚠️ A BARE DOCUMENTARY REQUEST GETS THE ARCHIVAL SHELF. Prelinger is
     # educational and ephemeral film — actual documentary material — where the
@@ -1211,6 +1440,58 @@ def resume_all():
     return f"Playing {msg}." if ok else f"Could not resume: {msg}."
 
 
+_PAUSED_TOGETHER = False
+
+
+def _film_of(req_film):
+    return req_film if isinstance(req_film, dict) else {}
+
+
+def _film_name(film):
+    return " ".join(str(film.get("title") or "").split()) or "the film"
+
+
+def _pause(film=None):
+    global _PAUSED_TOGETHER
+    from . import radio
+    film = _film_of(film)
+    names = []
+    was = radio.pause()
+    if was:
+        names.append(was["name"])
+    act = film.get("state") == "playing"
+    if act:
+        names.append(_film_name(film))
+    _PAUSED_TOGETHER = bool(was) and act
+    if not names:
+        return "Nothing was playing."
+    said = "Paused " + " and ".join(names) + ". Say “resume” to carry on."
+    return {"say": said, "film": "pause"} if act else said
+
+
+def _resume(req, db_path=None):
+    global _PAUSED_TOGETHER
+    from . import radio
+    film = _film_of(req.get("film"))
+    act = film.get("state") == "paused"
+    names = []
+    if radio.paused() and (not act or _PAUSED_TOGETHER):
+        ok, msg = radio.resume()
+        if ok:
+            names.append(msg)
+        elif not act:
+            return f"Could not resume: {msg}."
+    _PAUSED_TOGETHER = False
+    if act:
+        names.append(_film_name(film))
+    if not names:
+        if req.get("or_else"):
+            return _answer(req["or_else"], db_path=db_path)
+        return "Nothing is paused."
+    said = "Playing " + " and ".join(names) + "."
+    return {"say": said, "film": "play"} if act else said
+
+
 def paused_now(db_path=None):
     """The paused station, shaped like `playing_now`, or None.
 
@@ -1232,7 +1513,12 @@ def paused_now(db_path=None):
         pass
     return {"name": p.get("name"), "country": p.get("country"),
             "bitrate": p.get("bitrate"), "preset": slot,
-            "tuning": bool(p.get("tuning"))}
+            "tuning": bool(p.get("tuning")), "kind": _source(p)}
+
+
+def _source(station):
+    k = (station or {}).get("kind")
+    return k if k in ("music", "podcast") else "radio"
 
 
 def now_playing_line(db_path=None):
@@ -1271,7 +1557,8 @@ def playing_now(db_path=None):
     except Exception:                                        # noqa: BLE001
         pass
     return {"name": now.get("name"), "country": now.get("country"),
-            "bitrate": now.get("bitrate"), "preset": slot}
+            "bitrate": now.get("bitrate"), "preset": slot,
+            "kind": _source(now)}
 
 
 def status(db_path=None):
