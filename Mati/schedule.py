@@ -56,7 +56,7 @@ import sqlite3
 import sys
 import time
 from datetime import datetime, timedelta
-from . import vault
+from . import vault, accents
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -379,12 +379,16 @@ def _stem(w):
     """Crude, and deliberately so: plural 's' is the difference between
     "primes" and "prime", and missing it made a natural mention fail to raise
     the topic. Anything cleverer needs a stemmer Mati does not ship."""
+    w = accents.fold(w)
+    if len(w) > 6 and w.endswith("iones"):
+        return w[:-2]                   # "reuniones" and "reunión"
     return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
 
 
 def _keywords(topic):
-    return {_stem(w) for w in re.findall(r"[a-z0-9']+", (topic or "").lower())
-            if len(w) > 1 and w not in _STOP}
+    return {_stem(w) for w in re.findall(r"[a-z0-9']+", accents.fold(topic))
+            if len(w) > 1 and w not in _STOP
+            and w not in accents.SPANISH_STOP}
 
 
 def on_topic(topic, user_text):

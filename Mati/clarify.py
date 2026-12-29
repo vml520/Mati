@@ -57,12 +57,12 @@ def _content_words(text):
     the one `notes.search` focuses with. Where it is unavailable this falls
     back to the stop list, which is coarser.
     """
-    from . import notes, schedule
+    from . import accents, notes, schedule
     nouns = notes._nouns(text or "")
     if nouns is not None:
         return {w for w in nouns if len(w) > 3}
     return {schedule._stem(w)
-            for w in re.findall(r"[a-z0-9'\-]+", (text or "").lower())
+            for w in re.findall(r"[a-z0-9'\-]+", accents.fold(text))
             if len(w) > 3 and w not in notes.SEARCH_STOP}
 
 

@@ -64,6 +64,7 @@ from . import exclusive
 from . import schedule
 from . import study
 from . import vault
+from . import accents
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS inquiry_topics (
@@ -175,7 +176,7 @@ def _stem(w):
 
 def _subject_words(text):
     """The words that say what a text is about, in order, plurals folded."""
-    return [_stem(w) for w in re.findall(r"[a-z]{4,}", (text or "").lower())
+    return [_stem(w) for w in re.findall(r"[a-z]{4,}", accents.fold(text))
             if w not in _NOT_A_SUBJECT]
 
 
@@ -458,7 +459,7 @@ def names_its_subject(question):
     q = " ".join((question or "").split())
     if not q or _DANGLING.search(q):
         return False
-    anchors = {w for w in re.findall(r"[a-z][a-z'-]{3,}", q.lower())
+    anchors = {w for w in re.findall(r"[a-z][a-z'-]{3,}", accents.fold(q))
                if w not in _NOT_AN_ANCHOR}
     return len(anchors) >= 2
 
@@ -596,10 +597,10 @@ def _grounded(answer, passage, need=2):
     """
     from . import bridge
     a = {bridge.schedule._stem(w)
-         for w in re.findall(r"[a-z0-9']+", (answer or "").lower())
+         for w in re.findall(r"[a-z0-9']+", accents.fold(answer))
          if len(w) > 3 and w not in bridge.SEARCH_STOP}
     p = {bridge.schedule._stem(w)
-         for w in re.findall(r"[a-z0-9']+", (passage or "").lower())}
+         for w in re.findall(r"[a-z0-9']+", accents.fold(passage))}
     if not a:
         return False
     return len(a & p) >= min(need, len(a))

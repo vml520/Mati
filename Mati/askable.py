@@ -181,7 +181,7 @@ def build_index(db_path=None):
     whose verbatims the idle worker has already opened.
     """
     import sqlite3
-    from . import bridge, notes, schedule, vault
+    from . import accents, bridge, notes, schedule, vault
     db_path = bridge.NOTES_DB_PATH if db_path is None else db_path
     index = {}
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
@@ -201,7 +201,7 @@ def build_index(db_path=None):
         # Mati came by on its own, and is exactly what a "were you there"
         # question must NOT be built on.
         kind = "episode" if source == "episode" else "read"
-        for w in re.findall(r"[a-z0-9'\-]+", (body or "").lower()):
+        for w in re.findall(r"[a-z0-9'\-]+", accents.fold(body)):
             if len(w) < 3:
                 continue
             index.setdefault(schedule._stem(w), set()).add(kind)

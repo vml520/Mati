@@ -268,9 +268,9 @@ def _cut(t, words):
 
 
 def rarer(text):
+    from . import accents
     from .projects import _STOP, _stem
-    return {_stem(w) for w in re.findall(r"[a-z0-9áéíóúñü]+",
-                                         (text or "").lower())
+    return {_stem(w) for w in re.findall(r"[a-z0-9]+", accents.fold(text))
             if len(w) >= 4 and w not in _STOP}
 
 

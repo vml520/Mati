@@ -33,7 +33,7 @@ import threading
 import sqlite3
 import time
 
-from . import schedule, vault
+from . import schedule, vault, accents
 from .field.notes import _now
 
 
@@ -76,7 +76,7 @@ SEARCH_STOP = {
     "on", "it", "and", "or", "that", "this", "for", "with", "as", "at",
     "by", "be", "not", "about", "me", "my", "you", "your", "i", "we",
     "tell", "say", "said", "remember", "recall", "know",
-}
+} | accents.SPANISH_STOP
 
 
 
@@ -442,7 +442,7 @@ def _idf(db_path=None):
             except Exception:
                 continue
             for w in {schedule._stem(x)
-                      for x in re.findall(r"[a-z0-9'\-]+", (body or "").lower())}:
+                      for x in re.findall(r"[a-z0-9'\-]+", accents.fold(body))}:
                 df[w] = df.get(w, 0) + 1
     except sqlite3.Error:
         pass
@@ -684,7 +684,7 @@ def _search_pass(query, k=5, db_path=None, sources=None, deep=False):
     if not os.path.exists(db_path):
         return []
     want = {schedule._stem(w)
-            for w in re.findall(r"[a-z0-9'\-]+", (query or "").lower())
+            for w in re.findall(r"[a-z0-9'\-]+", accents.fold(query))
             if len(w) > 1 and w not in SEARCH_STOP}
     if not want:
         return []
@@ -734,7 +734,7 @@ def _search_pass(query, k=5, db_path=None, sources=None, deep=False):
             continue
         def _stems(t):
             return {schedule._stem(w)
-                    for w in re.findall(r"[a-z0-9'\-]+", (t or "").lower())}
+                    for w in re.findall(r"[a-z0-9'\-]+", accents.fold(t))}
 
         # An episode is scored on what it RECORDS; the question it quotes back
         # counts at `ASKED_ECHO`. See the note above `_episode_halves`.
@@ -858,7 +858,7 @@ def _search_pass(query, k=5, db_path=None, sources=None, deep=False):
         # mentions it uses it once. Tie-break only — it never reorders notes
         # whose scores actually differ.
         _wc = max(1, len((body or "").split()))
-        _occ = sum(1 for w in re.findall(r"[a-z0-9'\-]+", (body or "").lower())
+        _occ = sum(1 for w in re.findall(r"[a-z0-9'\-]+", accents.fold(body))
                    if schedule._stem(w) in hits)
         out.append({"note_id": note_id, "body": body, "source": source,
                     "verbatim": exact, "digest": dig,
@@ -1035,7 +1035,7 @@ def search_sources(query, k=3, db_path=None):
     """
     db_path = _db(db_path)
     want = {schedule._stem(w)
-            for w in re.findall(r"[a-z0-9'\-]+", (query or "").lower())
+            for w in re.findall(r"[a-z0-9'\-]+", accents.fold(query))
             if len(w) > 1 and w not in SEARCH_STOP}
     if not want:
         return []
@@ -1070,7 +1070,7 @@ def search_sources(query, k=3, db_path=None):
             unreadable += 1
             continue
         have = {schedule._stem(w)
-                for w in re.findall(r"[a-z0-9'\-]+", (text or "").lower())}
+                for w in re.findall(r"[a-z0-9'\-]+", accents.fold(text))}
         hits = want & have
         if not hits:
             continue

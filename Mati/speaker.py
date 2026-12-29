@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from . import bridge
+from . import bridge, accents
 
 # What counts as being told a name. Deliberately narrow: a false positive here
 # writes the wrong person onto a memory, which is worse than asking twice.
@@ -37,11 +37,11 @@ from . import bridge
 # name is what separates them, so re.I belongs on the phrase and the capital
 # stays on the group.
 _TELLS = [
-    re.compile(r"(?i:\b(?:i'?m|i am|this is|it'?s)\s+)([A-Z][a-z]{1,20})\b"),
-    re.compile(r"(?i:\bmy name(?:'?s| is)\s+)([A-Z][a-z]{1,20})\b"),
+    re.compile(r"(?i:\b(?:i'?m|i am|this is|it'?s)\s+)(" + accents.NAME + r")\b"),
+    re.compile(r"(?i:\bmy name(?:'?s| is)\s+)(" + accents.NAME + r")\b"),
     re.compile(r"(?i:\byou(?:'?re| are) (?:talking|speaking) (?:to|with)\s+)"
-               r"([A-Z][a-z]{1,20})\b"),
-    re.compile(r"(?i:\bspeaking with\s+)([A-Z][a-z]{1,20})\b"),
+               r"(" + accents.NAME + r")\b"),
+    re.compile(r"(?i:\bspeaking with\s+)(" + accents.NAME + r")\b"),
 ]
 
 # Words that look like names to the patterns above but are not.
@@ -85,7 +85,7 @@ def owner(db_path=None):
     """The name in the profile — who Mati talks to unless told otherwise."""
     try:
         for note in bridge.profile_notes(db_path=db_path) or []:
-            m = re.search(r"called\s+([A-Z][a-z]{1,20})", str(note))
+            m = re.search(r"called\s+(" + accents.NAME + r")", str(note))
             if m:
                 return m.group(1)
     except Exception:

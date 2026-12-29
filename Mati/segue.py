@@ -69,7 +69,7 @@ import re
 import sqlite3
 import time
 
-from . import bridge, schedule
+from . import bridge, schedule, accents
 
 URGENT = "urgent"
 WAITING = "waiting"
@@ -153,7 +153,7 @@ def _rare_terms(text, db_path=None):
     except Exception:
         nouns = None
     seen, out = set(), []
-    for w in re.findall(r"[a-z0-9'\-]+", (text or "").lower()):
+    for w in re.findall(r"[a-z0-9'\-]+", accents.fold(text)):
         st = schedule._stem(w)
         if st in seen or len(w) < 4 or w in bridge.SEARCH_STOP:
             continue
@@ -173,7 +173,7 @@ def _stems(text):
     Running it per candidate would cost most of a second a turn.
     """
     return {schedule._stem(w)
-            for w in re.findall(r"[a-z0-9'\-]+", (text or "").lower())
+            for w in re.findall(r"[a-z0-9'\-]+", accents.fold(text))
             if len(w) > 3 and w not in bridge.SEARCH_STOP}
 
 
@@ -428,7 +428,7 @@ def took_up(offer_id, next_user_text, db_path=None):
         offered = set(row[0].split())
         got = {schedule._stem(w)
                for w in re.findall(r"[a-z0-9'\-]+",
-                                   (next_user_text or "").lower())}
+                                   accents.fold(next_user_text))}
         hit = bool(offered & got)
         conn.execute(f"UPDATE {TABLE} SET took_up=? WHERE offer_id=?",
                      (int(hit), offer_id))

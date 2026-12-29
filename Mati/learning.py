@@ -43,6 +43,7 @@ from __future__ import annotations
 import sqlite3
 
 from . import bridge
+from . import accents
 
 # Deliberately plain. The instruction is not to summarise — a summary is still
 # about the text. It is to say what is now KNOWN, which is a different act and
@@ -114,8 +115,8 @@ def learn_from(passage, verbose=False):
     # ⚠️ A learned sentence that merely copies the passage has learned nothing,
     # and would reintroduce the quotation problem under a new name.
     import re
-    a = set(re.findall(r"[a-z]{4,}", text.lower()))
-    b = set(re.findall(r"[a-z]{4,}", said.lower()))
+    a = set(re.findall(r"[a-z]{4,}", accents.fold(text)))
+    b = set(re.findall(r"[a-z]{4,}", accents.fold(said)))
     if a and len(a & b) / max(len(b), 1) > 0.92:
         return None
     return said

@@ -31,6 +31,7 @@ import urllib.parse
 import urllib.request
 
 from . import config as C
+from . import accents
 
 # Several mirrors, tried in order. Radio Browser is volunteer-run and single
 # servers go down; a failure moves on to the next rather than reporting that
@@ -297,7 +298,7 @@ BAND_KM = 500
 def _norm(s):
     """Letters and digits only, lowercased. `hip hop`, `hip-hop` and `HipHop`
     are the same genre, and the directory spells it all three ways."""
-    return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
+    return re.sub(r"[^a-z0-9]+", "", accents.fold(str(s or "")))
 
 
 def _match(row, want):

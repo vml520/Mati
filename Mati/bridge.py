@@ -44,6 +44,7 @@ from .field.notes import (
 
 import re
 
+from . import accents
 from . import config as C
 from . import schedule
 from . import admit
@@ -2135,7 +2136,7 @@ def topic_of(body):
     for marker in ("I was asked:", "I said:", "They said:", "You said:"):
         text = text.replace(marker, " ")
     seen, words = set(), []
-    for w in re.findall(r"[a-z0-9'\-]+", text.lower()):
+    for w in re.findall(r"[a-z0-9'\-]+", accents.fold(text)):
         if len(w) < 4 or w in _NARRATION or w in schedule._STOP:
             continue
         stem = schedule._stem(w)

@@ -42,6 +42,8 @@ import re
 import sqlite3
 import sys
 
+from . import accents
+
 P_TABLE = "projects"
 L_TABLE = "project_log"
 
@@ -284,7 +286,7 @@ def _stem(w):
 def stems(text):
     """The content words of `text`, crudely stemmed. A set."""
     out = set()
-    for w in re.findall(r"[a-záéíóúñü]+", (text or "").lower()):
+    for w in re.findall(r"[a-z]+", accents.fold(text)):
         if len(w) >= 3 and w not in _STOP:
             out.add(_stem(w))
     return out
