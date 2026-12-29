@@ -104,6 +104,7 @@ would invalidate the prefix.
 | `challenge.py` | pushing back, only where it can recompute |
 | `schedule.py` | the only place Mati acts rather than responds |
 | `reckon.py` | routing arithmetic and logic to a deterministic engine |
+| `clock.py` | the date, the time and when you last talked, said by code from the computer's clock and the record |
 
 ⚠️ **The table is the field-coupling CORE, not the whole package.** There are
 around eighty modules; the ones above are those you must understand before

@@ -393,7 +393,7 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
          oriented=False, speaker=None,
          on_chunk=None, episode_sink=None, prev_episode_id=None,
          prev_challenged=False, session="default", exchange=None,
-         speak=False, opener=""):
+         speak=False, opener="", stopped=None):
     """
     Run one full turn. Returns (reply, info).
 
@@ -408,13 +408,15 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
                           one that was cut off. `user_text` stays the LATEST
                           part (that is what is being answered); the exchange
                           supplies the context and what gets stored.
+    stopped             — a callable: has this turn been typed over? The voice
+                          says nothing more once it has.
     """
     history = list(history or [])
     info = {}
     _vo = None
     if speak:
         from . import speech as _spv
-        _vo = _spv.Reply()
+        _vo = _spv.Reply(stopped)
         on_chunk = _vo.wrap(on_chunk)
     # ⚠️ THE SAFEGUARDS THIS MODEL GETS, from `model_settings` — carried by the
     # client that speaks. Every check below follows these switches, and the
@@ -617,6 +619,38 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     except _vault.Locked:
         named, locked = [], True
 
+    # ⚠️⚠️ "MY STORY" MEANS THE PIECE IN HAND. The draft is acted on HERE,
+    # before recall, so a piece named or resumed on this turn steers this
+    # turn's memories — and then its name and the person's description of it
+    # are searched alongside their words. "Do you recall the story you are
+    # helping me with?" would otherwise reach none of the story's memories,
+    # because `story` alone ties with every passage that contains it.
+    # ⚠️ THE TOTAL DOES NOT GROW. Piece-hits go first and the list is cut
+    # back to its old length; the window has no room for more.
+    _draft_said = ""
+    try:
+        from . import drafts as _dr
+        if remember:
+            _draft_said = _dr.act(user_text) or ""
+        _dq = _dr.recall_query(user_text)
+        if _dq and not locked:
+            _seen = {n["note_id"] for n in named}
+            # ⚠️ EPISODES ONLY. The piece's history is the CONVERSATIONS
+            # about it; unfiltered, `search` reserves half its slots for
+            # non-episodes, and a headline that shares a word with the title
+            # would take the place of a conversation about the piece.
+            _piece = [h for h in bridge.search(_dq, k=C.NAMED_RECALL_K,
+                                               sources=["episode"])
+                      if h["note_id"] not in _seen]
+            if _piece:
+                named = (_piece + named)[:max(k_named, len(named))]
+                info['draft_recall'] = len(_piece)
+    except _vault.Locked:
+        pass
+    except Exception as e:                              # noqa: BLE001
+        if verbose:
+            print(f"  [drafts] recall skipped: {e}", file=sys.stderr)
+
     # ⚠️⚠️ A PROJECT IS STATE, NOT MEMORY — and it is read here, in code,
     # because recall did not carry it. Asked to help with a move, Mati
     # remembered where and why and re-advised researching documents the person
@@ -709,6 +743,15 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     #     solver) is worse than a miss.
     computed = reckon.reckon(user_text)
     info['computed'] = bool(computed)
+    # The date, the time and when the two of them talked are COMPUTED too
+    # (`clock.py`). Narrow, as reckon's routing is.
+    clocked = None
+    try:
+        from . import clock as _clock
+        clocked = _clock.route(user_text)
+    except Exception as e:                      # never fail a turn over this
+        print(f"  [clock] skipped: {e!r}", file=sys.stderr)
+    info['clock'] = clocked["kind"] if clocked else None
     if computed and verbose:
         print(f"  [math] {computed['computation']} = {computed['result']}",
               file=sys.stderr)
@@ -757,7 +800,7 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         #
         # This is the mechanism: latency is CACHE MISSES, not prompt size, and
         # the ordering is what makes the cache reachable at all.
-        when = schedule.sense_line()
+        when = schedule.now_line()
     else:
         parts = [bridge.state_block(triplet, coherence, memories,
                                     profile=bridge.profile_notes(),
@@ -824,6 +867,12 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
             f"Confirm briefly and naturally.\n</reminder_set>")
     if computed:
         parts.append(reckon.block(computed))
+    if clocked:
+        try:
+            parts.append(_clock.block(clocked))
+        except Exception as e:                  # never fail a turn over this
+            info['clock'] = None
+            print(f"  [clock] skipped: {e!r}", file=sys.stderr)
     # What Mati can truthfully say about its own field, worked out from its
     # record. Same provenance kind as arithmetic — computed, not remembered —
     # because that is exactly what it is, and it is the only grounds Mati has
@@ -923,7 +972,7 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         # nothing reconciling them.
         #
         # So either code answers alone, or the model does. One voice per
-        # reply. A question with real content in it — Akkad, the profile — goes
+        # reply. A question with real content in it — a trip, the profile — goes
         # to the model with its memories, and `voice._denies_memory` is the
         # guard there rather than a banner bolted on the front.
         if _cont.asks_how_many(user_text):
@@ -934,6 +983,23 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
             info["continuity_shown"] = True
     except Exception as e:                      # never fail a turn over this
         print(f"  [continuity] skipped: {e!r}", file=sys.stderr)
+    # The date, the time and when they last talked, SAID BY CODE (`clock.say`).
+    # ⚠️ HANDING THE MODEL THE ANSWER IS NOT ENOUGH: a 3B given the right day
+    # still says another one. So code says it, first. The model does not run
+    # when the clock question is the whole message (`clock.only`), and answers
+    # the rest when it is not. When continuity has already answered, it is the
+    # one voice.
+    _clock_said = ""
+    if clocked and not _continuity_said:
+        try:
+            _said, _complete = _clock.say(clocked, user_text)
+            if _said:
+                _clock_said = _said
+                info["clock_said"] = True
+                info["clock_only"] = bool(_complete and
+                                          _clock.only(user_text))
+        except Exception as e:                  # never fail a turn over this
+            print(f"  [clock] not said: {e!r}", file=sys.stderr)
     # ⚠️ WHAT WAS SAID EARLIER TODAY, which the episode record may not hold.
     # Mati should remember better than a person does, so it needs a record it
     # can refer to before the day's exchanges reach the field. Every turn
@@ -1109,17 +1175,16 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         from . import drafts as _dr
         # ⚠️ ACTED ON BEFORE THE BLOCK IS BUILT — the accountant's lesson,
         # written in its own comments: a read block alone means a request is
-        # recognised, answered, and stores NOTHING. Opening happens first so
-        # the block below reflects it on the very turn it was asked for.
-        _draft_said = _dr.act(user_text)
+        # recognised, answered, and stores NOTHING. `act` runs earlier still,
+        # before recall — see `_draft_said` above.
         if _draft_said:
             info["draft_opened"] = True
-        _draft_block = _dr.block(full=_dr.asks_about_draft(user_text))
-        if _draft_said:
-            # ⚠️ EMITTED, NOT PROMPTED. "Open: …" is composed here; handing
-            # the model an instruction to announce it is how invented
-            # confirmations happen.
-            parts.append("<draft_action>\n" + _draft_said + "\n</draft_action>")
+        _cur_title = (_dr.current() or {}).get("title")
+        _draft_block = _dr.block(full=_dr.asks_about_draft(user_text,
+                                                            _cur_title))
+        # ⚠️⚠️ EMITTED, NOT PROMPTED. What `act` said goes out verbatim below,
+        # before the model speaks. In the prompt it would reach the person
+        # only if the model chose to repeat it.
         if _draft_block:
             parts.append(_draft_block)
             info["draft"] = True
@@ -1345,8 +1410,15 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     if _continuity_said and on_chunk is not None:
         on_chunk(_continuity_said + "\n\n")
 
+    if _clock_said and on_chunk is not None:
+        on_chunk(_clock_said + ("" if info.get("clock_only") else "\n\n"))
+
     if _money_said and on_chunk is not None:
         on_chunk(_money_said + "\n\n")
+
+    # The piece in hand changed — composed in code, so it goes out as written.
+    if _draft_said and on_chunk is not None:
+        on_chunk(_draft_said + "\n\n")
 
     # A project request answered in code, or where a project stands — both
     # composed from its record and said as written.
@@ -1393,6 +1465,10 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
         # second, contradicting voice.
         info["continuity_only"] = True
         reply, resp = _continuity_said, None
+    elif _clock_said and info.get("clock_only"):
+        # ⚠️ THE MODEL DOES NOT RUN. The answer is the clock's, and a model run
+        # after it can name another day beside the right one.
+        reply, resp = _clock_said, None
     elif _report_text and _report.is_only_request(user_text):
         # Nothing was asked beyond the report, and the report is complete.
         # ⚠️ Same reasoning as the rapport shortcut: a real exchange that did
@@ -1562,15 +1638,22 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     _generated = "" if resp is None and (
         info.get("project_only") or info.get("money_only")
         or info.get("clarify_only") or info.get("continuity_only")
-        or info.get("report_only") or info.get("rapport")) else (reply or "")
+        or info.get("report_only") or info.get("rapport")
+        or info.get("clock_only")) else (reply or "")
     if _proj_said and not info.get("project_only"):
         reply = _proj_said + "\n\n" + (reply or "")
     elif _where_said:
         reply = _where_said + "\n\n" + (reply or "")
     if _money_said and not info.get("money_only"):
         reply = _money_said + "\n\n" + (reply or "")
+    if _draft_said:
+        reply = _draft_said + "\n\n" + (reply or "")
     if _report_text and not info.get("report_only"):
         reply = _report_text + "\n\n" + (reply or "")
+    # In front of whatever answered, unless code's answer IS the reply (it was
+    # shown either way).
+    if _clock_said and (reply or "") != _clock_said:
+        reply = _clock_said + "\n\n" + (reply or "")
     if _reminders_said:
         reply = _reminders_said + "\n\n" + (reply or "")
         try:
@@ -1677,7 +1760,10 @@ def turn(lm, tok, llm, user_text, history=None, verbose=True, remember=True,
     # return the previous answer. A transcript must be current.
     try:
         from . import daylog as _dlog
-        _dlog.append(_dlog.THEM, remembered_text)
+        # ⚠️ THIS PART ONLY. What was typed over was filed when it was cut
+        # (`FieldService._cut_short`), so the combined words would file it
+        # twice.
+        _dlog.append(_dlog.THEM, user_text)
         if opener:
             _dlog.append(_dlog.MATI, opener, note=_dlog.OPENER)
         _dlog.append(_dlog.MATI, shown or reply)

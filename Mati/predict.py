@@ -60,6 +60,7 @@ list.
 
 import argparse
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -203,6 +204,10 @@ _episodes.locked = 0
 
 ASKED = "I was asked:"
 SAID = "I said:"
+# Every line Mati writes into an episode after the person's words: the reply,
+# the action, and the narrations of how the turn went.
+_MATI_LINE = re.compile(r"^(?:I said:|I did it:|It brought back|It took |"
+                        r"The words came|Finding the words)")
 
 
 def _asked(body):
@@ -215,7 +220,18 @@ def _asked(body):
     if ASKED not in body:
         return ""
     rest = body.split(ASKED, 1)[1]
-    return rest.split(SAID, 1)[0].strip()
+    # ⚠️ `I said:` IS NOT THE ONLY THING THAT FOLLOWS THEM. Action episodes
+    # say `I did it:` (the radio, the money), and some episodes have no reply
+    # line at all, so the person's words run straight into "It brought back 1
+    # earlier moment…". The person's words end at the first line Mati wrote;
+    # anything after it would make Mati's own narration look like a subject
+    # the person keeps returning to.
+    keep = []
+    for line in rest.split("\n"):
+        if _MATI_LINE.match(line.strip()):
+            break
+        keep.append(line)
+    return "\n".join(keep).strip()
 
 
 def observe(db_path=None, now=None):
@@ -476,51 +492,11 @@ def score(db_path=None):
 YEAR_MONTHS_MIN = 12
 
 
-def horizons(db_path=None, now=None):
-    """What Mati expects today, this week, and this year — or why it cannot.
-
-    Returns a dict of horizon -> {"claim", "basis", "known"}. `known` False
-    means there is no basis yet and `basis` says what is missing.
-    """
-    now = now or time.time()
-    obs = observe(db_path, now)
-    props = propose(db_path, now)
-    by_kind = {}
-    for p in props:
-        by_kind.setdefault(p["kind"], p)
-
-    out = {}
-    day = by_kind.get(TIMING)
-    out["day"] = ({"claim": day["claim"], "basis": day["basis"], "known": True}
-                  if day else
-                  {"claim": None, "known": False,
-                   "basis": _why_not(obs["episodes"], obs["days"])
-                            or "no hour stands out yet"})
-
-    week = by_kind.get(WEEKDAY) or by_kind.get(RECURRENCE)
-    out["week"] = ({"claim": week["claim"], "basis": week["basis"],
-                    "known": True} if week else
-                   {"claim": None, "known": False,
-                    "basis": _why_not(obs["episodes"], obs["days"])
-                             or "no day of the week stands out yet"})
-
-    # ⚠️ MONTHS SPANNED, NOT DAYS OF RECORD. 54 busy days inside four months
-    # is still four months; a year-shaped claim needs the year to have
-    # happened. Counting distinct months is the cheapest honest test.
-    months = _months_spanned(db_path)
-    if months >= YEAR_MONTHS_MIN:
-        out["year"] = {"claim": None, "known": False,
-                       "basis": f"{months} months on record — no seasonal "
-                                f"pattern measured yet"}
-    else:
-        out["year"] = {"claim": None, "known": False,
-                       "basis": f"{months} month(s) on record; a yearly "
-                                f"pattern needs {YEAR_MONTHS_MIN}"}
-    return out
-
-
 def _months_spanned(db_path=None):
-    """Distinct calendar months with at least one episode."""
+    """Distinct calendar months with at least one episode.
+
+    ⚠️ MONTHS SPANNED, NOT DAYS OF RECORD. 54 busy days inside four months is
+    still four months; a year-shaped claim needs the year to have happened."""
     try:
         conn = _connect(db_path)
     except Exception:
@@ -539,33 +515,75 @@ def _months_spanned(db_path=None):
             pass
 
 
+_DAY_NAMES = {"Mon": "Monday", "Tue": "Tuesday", "Wed": "Wednesday",
+              "Thu": "Thursday", "Fri": "Friday", "Sat": "Saturday",
+              "Sun": "Sunday"}
+
+
 def expectations_block(db_path=None, now=None):
-    """The three horizons as Mati holds them at waking. "" if nothing.
+    """What Mati expects of the person's habits, held at waking. "" if nothing.
 
     ⚠️ THE HIT RATE IS NOT OPTIONAL. Without it this is a confident forecast
     that is wrong two times in three; with it, it is an expectation a person
     can correct. The number is the whole licence to say any of this.
+
+    ⚠️ WORDED SO THAT NONE OF IT CAN BE READ AS THE TIME NOW. A small model
+    takes "today: between 22:00 and 23:00" for the hour, and "no basis for:
+    year" for not knowing what year it is. So:
+    - the head says what these are: guesses about the person's habits, not
+      the time or the date now;
+    - each line names what it is about;
+    - the year line says a yearly PATTERN needs twelve months, never that
+      there is no basis for the year;
+    - there is no "you", which could be Mati or the person.
     """
-    h = horizons(db_path, now)
-    s = score(db_path)
-    known = [(k, v) for k, v in h.items() if v.get("known")]
-    if not known:
+    now = now or time.time()
+    obs = observe(db_path, now)
+    by_kind = {}
+    for p in propose(db_path, now):
+        by_kind.setdefault(p["kind"], p)
+    timing = by_kind.get(TIMING)
+    week = by_kind.get(WEEKDAY)
+    recur = by_kind.get(RECURRENCE)
+    if not (timing or week or recur):
         return ""
-    rate = s.get("hit_rate")
+    lines = []
+    if timing:
+        h0, h1 = timing["window"]
+        lines.append(f"Conversations most often start between {h0:02d}:00 "
+                     f"and {h1:02d}:00 ({timing['evidence_n']} of "
+                     f"{obs['episodes']}, over {obs['days']} days with a "
+                     f"conversation).")
+    else:
+        lines.append("When conversations start: no pattern yet.")
+    if week:
+        day = _DAY_NAMES.get(week["weekday"], week["weekday"])
+        lines.append(f"The person comes back most often on a {day} "
+                     f"({week['evidence_n']} of {obs['episodes']}).")
+    elif recur:
+        lines.append(f"The person often comes back to {recur['term']!r} "
+                     f"within a week (in {recur['evidence_n']} "
+                     f"conversations).")
+    else:
+        lines.append("Which day the person comes back: no pattern yet.")
+    months = _months_spanned(db_path)
+    if months >= YEAR_MONTHS_MIN:
+        lines.append(f"Over a year: {months} months of conversations; no "
+                     f"yearly pattern measured yet.")
+    else:
+        lines.append(f"Over a year: no pattern yet. That needs "
+                     f"{YEAR_MONTHS_MIN} months of conversations; there "
+                     f"{'is' if months == 1 else 'are'} {months}.")
+    s = score(db_path)
     n = s.get("resolved") or 0
-    lines = [f"- {'today' if k == 'day' else 'this ' + k}: {v['claim']} "
-             f"({v['basis']})" for k, v in known]
-    unknown = [f"{k} ({v['basis']})" for k, v in h.items()
-               if not v.get("known")]
-    head = ("What you expect, as expectations and not as facts — you may say "
-            "them, and you must say they are guesses:")
-    tail = ""
+    head = "Guesses about the person's habits — not the time or the date now."
     if n:
-        tail = (f"\nYou have been right {rate*100:.0f}% of the time across "
-                f"{n} resolved guesses. Say that too if you offer one.")
-    if unknown:
-        tail += "\nYou have no basis for: " + "; ".join(unknown) + "."
-    return head + "\n  " + "\n  ".join(lines) + tail
+        head += (f"\nGuesses like these have been right "
+                 f"{(s.get('hit_rate') or 0) * 100:.0f}% of the time ({n} "
+                 f"checked). Say so with any guess offered.")
+    else:
+        head += "\nNone has been checked yet. Say so with any guess offered."
+    return head + "\n" + "\n".join("- " + ln for ln in lines)
 
 
 def may_influence(db_path=None):

@@ -53,6 +53,12 @@ ROUNDS = 3
 # one exchange produces a remark about nothing, which then becomes a memory.
 MIN_EPISODES = 2
 
+# How far back "today" may reach. A night's thinking covers what has happened
+# since the last one, and after a long silence that could be days of exchanges
+# — which the prompts below would then hand over as "today". Anything older
+# than this is left unreflected rather than misdated.
+DAY_HOURS = 24
+
 _OPENING = (
     "You are thinking to yourself at the end of the day. Nobody is listening "
     "and nobody will read this. Say ONE short thing you noticed about today — "
@@ -150,16 +156,86 @@ def ensure_column(db_path=None):
         conn.close()
 
 
-def todays_episodes(db_path=None, day=None, limit=12):
-    """What happened today, newest first, as plain text."""
+def _stamp(at):
+    """A stored time as an aware datetime, or None. Naive stamps are UTC."""
+    import datetime as _dt
+    if not at:
+        return None
+    if isinstance(at, _dt.datetime):
+        t = at
+    else:
+        try:
+            t = _dt.datetime.fromisoformat(str(at))
+        except (TypeError, ValueError):
+            return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=_dt.timezone.utc)
+    return t
+
+
+def _local_day(at):
+    """The LOCAL date a stamp falls on. Naive stamps are read as UTC."""
+    t = _stamp(at)
+    return t.astimezone().date().isoformat() if t else None
+
+
+def end_of_day(day):
+    """The last second of a LOCAL calendar day (`YYYY-MM-DD`), as a time.
+
+    For standing a reflection at a day that has already gone by — see
+    `reflect(now=...)`. Raises ValueError on anything that is not a date.
+    """
+    import datetime as _dt
+    d = _dt.datetime.strptime(str(day), "%Y-%m-%d")
+    return d.replace(hour=23, minute=59, second=59).astimezone()
+
+
+def last_day_reflection(db_path=None, now=None):
+    """When Mati last thought about its day, or None if it never has.
+
+    ⚠️ `source = 'mine'` EXACTLY, NOT `mine%`. A night spent on the charter is
+    not a night spent on the day; counting it would hide every exchange before
+    it from the reflection that is still owed.
+    """
+    conn = sqlite3.connect(
+        f"file:{db_path or bridge.NOTES_DB_PATH}?mode=ro", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT wall_created FROM notes WHERE source = ? "
+            "AND wall_created IS NOT NULL ORDER BY note_id DESC LIMIT 40",
+            (SOURCE,)).fetchall()
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
+    stamps = [t for t in (_stamp(a) for (a,) in rows)
+              if t is not None and (now is None or t <= now)]
+    return max(stamps) if stamps else None
+
+
+def unreflected_episodes(db_path=None, now=None, limit=12):
+    """What has happened since Mati last thought about its day, newest first.
+
+    ⚠️ SINCE THE LAST REFLECTION, NOT "ON TODAY'S DATE". Rest comes two quiet
+    hours after the last word, which for an evening conversation is after
+    midnight. A calendar date would look the evening up under the new day,
+    find nothing, and leave it unthought-about for good. The night belongs to
+    the waking spell that ended in it, whichever side of midnight that falls.
+
+    ⚠️ COMPARED AS TIMES, NOT AS TEXT OR SQL DATES. `wall_created` is UTC and
+    the person's day is local; every shortcut through `date(wall_created)`
+    moves the boundary by the UTC offset.
+
+    Bounded by `DAY_HOURS`, so the first night after a long silence does not
+    present last week as today.
+    """
     from . import vault
     import datetime as _dt
-    day = day or _dt.date.today().isoformat()
-    # ⚠️ THE DAY IS LOCAL; `wall_created` IS UTC. `date(wall_created)` in SQL
-    # returns the UTC date, and `date.today()` is the local one — west of
-    # Greenwich that skews "today" by hours and files an evening conversation
-    # under tomorrow. Filtered in Python against the real local date instead
-    # of trusting SQL to agree.
+    now = _stamp(now) or _dt.datetime.now(_dt.timezone.utc)
+    since = now - _dt.timedelta(hours=DAY_HOURS)
+    mark = last_day_reflection(db_path=db_path, now=now)
+    if mark is not None and mark > since:
+        since = mark
     conn = sqlite3.connect(
         f"file:{db_path or bridge.NOTES_DB_PATH}?mode=ro", uri=True)
     try:
@@ -173,7 +249,8 @@ def todays_episodes(db_path=None, day=None, limit=12):
         conn.close()
     out = []
     for verb, body, at in rows:
-        if _local_day(at) != day:
+        t = _stamp(at)
+        if t is None or t <= since or t > now:
             continue
         if len(out) >= int(limit):
             break
@@ -188,26 +265,13 @@ def todays_episodes(db_path=None, day=None, limit=12):
     return out
 
 
-def _local_day(at):
-    """The LOCAL date a stamp falls on. Naive stamps are read as UTC."""
-    import datetime as _dt
-    if not at:
-        return None
-    try:
-        t = _dt.datetime.fromisoformat(str(at))
-    except (TypeError, ValueError):
-        return None
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=_dt.timezone.utc)
-    return t.astimezone().date().isoformat()
-
-
 def already_done(day, db_path=None):
-    """Idempotent per day, like every other consolidation step.
+    """Has Mati already thought to itself on this LOCAL day, about anything?
 
-    Local day, for the reason in `todays_episodes` — matching on the UTC date
-    here would let a second reflection run after the UTC midnight that falls in
-    the middle of the evening.
+    ⚠️ THIS GATES THE CHARTER NIGHT AND NOTHING ELSE. Thinking about the day
+    is owed whenever enough has happened since the last time, and a date
+    cannot decide that: a reflection written after midnight carries the new
+    day's date, and would shut out the evening that follows it.
     """
     conn = sqlite3.connect(
         f"file:{db_path or bridge.NOTES_DB_PATH}?mode=ro", uri=True)
@@ -255,8 +319,12 @@ def _reference_for(today, limit=3):
     return None
 
 
-def reflect(lm, tok, llm, day=None, rounds=ROUNDS, db_path=None, verbose=False):
+def reflect(lm, tok, llm, now=None, rounds=ROUNDS, db_path=None, verbose=False):
     """One night of thinking about the day. Returns what was written.
+
+    "The day" is everything since the last such night — see
+    `unreflected_episodes`. Once it has been thought about there is nothing
+    new, so a second call writes nothing until more has happened.
 
     ⚠️ THE IMPRINT BETWEEN THE TWO HALVES IS THE WHOLE MECHANISM. Mati's own
     remark deforms θ₀, and the recall that follows is addressed from the
@@ -265,20 +333,25 @@ def reflect(lm, tok, llm, day=None, rounds=ROUNDS, db_path=None, verbose=False):
     model writing a diary.
     """
     import datetime as _dt
-    day = day or _dt.date.today().isoformat()
+    now = _stamp(now) or _dt.datetime.now(_dt.timezone.utc)
     ensure_column(db_path)
-    if already_done(day, db_path=db_path):
-        return []
-    today = todays_episodes(db_path=db_path, day=day)
+    today = unreflected_episodes(db_path=db_path, now=now)
     if len(today) < MIN_EPISODES:
-        # ⭐ A QUIET DAY IS THE OCCASION TO THINK ABOUT ITSELF, not a reason to
-        # do nothing. The night with no conversation in it is exactly when the
-        # charter is the honest thing to turn to.
+        # ⭐ A QUIET NIGHT IS THE OCCASION TO THINK ABOUT ITSELF, not a reason
+        # to do nothing: with no conversation to turn over, the charter is the
+        # honest thing to turn to.
         #
-        # ⚠️ IT IS NOT A SECOND CHANCE AT THE DAY. If there were two episodes
-        # Mati reflects on those; the charter is what it does INSTEAD, never
-        # as well, so a talkative day cannot produce both and double the
-        # night's writing.
+        # ⚠️ INSTEAD OF THE DAY, NEVER AS WELL, AND ONCE A DAY AT MOST. With
+        # two exchanges waiting Mati reflects on those. With fewer, it turns
+        # to the charter only if it has not already thought to itself today —
+        # otherwise every rest after a talkative evening would add a charter
+        # night on top of it.
+        #
+        # A lone exchange that was too little to think about stays
+        # unreflected, and is picked up by the next night that has more to go
+        # with it.
+        if already_done(_local_day(now), db_path=db_path):
+            return []
         if verbose:
             print(f"  [reflect] {len(today)} episodes today — thinking about "
                   f"the charter instead", file=sys.stderr)

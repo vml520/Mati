@@ -820,6 +820,9 @@ SEALED_COLUMNS = (
     # ⚠️ A DRAFT IS THE PERSON'S OWN WRITING — anything they supplied is
     # identifying, and prose they wrote is the clearest case.
     ("drafts", "body"),
+    # The person's own description of the piece, in the words they named it
+    # with — supplied by them, so sealed.
+    ("drafts", "about"),
     # ⚠️ THE BRIEF IS THE PERSON'S OWN WORDS ABOUT THEIR OWN WORK. "3000
     # words on the divorce letter" names a subject as plainly as any episode
     # does, and `why` is their reason for abandoning something.

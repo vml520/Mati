@@ -19,6 +19,7 @@ Providers, one interface (`.reply(messages) -> (text, raw)`, `.stream_reply`):
 Use `make_llm(system_prompt)`; `config.model_choice()` decides, at call time.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -59,6 +60,30 @@ def _require(model):
 
 # ── Local: Ollama ─────────────────────────────────────────────────────────────
 
+def _open(req, hold=None, timeout=600):
+    """`urlopen`, telling `hold` which connection it is on.
+
+    ⚠️ BEFORE THE ANSWER STARTS, WHICH IS WHEN IT MATTERS. Ollama sends nothing
+    until it has read the whole prompt, so `urlopen` itself is what blocks and
+    there is no response yet to close."""
+    if hold is None:
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    class Held(http.client.HTTPConnection):
+        def connect(self):
+            super().connect()
+            hold(self)
+
+    class Handler(urllib.request.HTTPHandler):
+        def http_open(self, r):
+            return self.do_open(Held, r)
+
+    try:
+        return urllib.request.build_opener(Handler).open(req, timeout=timeout)
+    except http.client.HTTPException as e:      # hung up before a word came
+        raise urllib.error.URLError(e) from e
+
+
 class LocalLLM:
     """
     Ollama client over plain HTTP. No SDK, no account, no network egress.
@@ -67,6 +92,10 @@ class LocalLLM:
     cached-prefix concept — but keeping the system prompt stable still helps:
     Ollama reuses the KV cache across calls when the prefix is unchanged.
     """
+
+    # `stream_reply(hold=…)` is told its connection, so a reply typed over can
+    # be stopped while the prompt is still being read (`interruption.Stop`).
+    holds = True
 
     def __init__(self, system_prompt, model=None, url=None):
         self.model  = model or C.LOCAL_MODEL
@@ -142,7 +171,7 @@ class LocalLLM:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=600) as r:
+            with _open(req, hold=_ignored.get("hold")) as r:
                 for line in r:
                     if not line.strip():
                         continue

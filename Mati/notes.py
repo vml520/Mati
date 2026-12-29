@@ -545,7 +545,21 @@ def asking_part(text):
         asked = [p for p in parts if re.match(
             r"(?i)^(what|who|where|when|which|why|how|do|does|did|can|could|"
             r"is|are|was|were|tell me|explain)\b", p)]
-    return " ".join(asked) if asked else text
+    if not asked:
+        return text
+    # ⚠️⚠️ A QUOTED NAME IS THE SUBJECT, WHEREVER IT SITS. In
+    #
+    #     Let's begin again I suppose. Do you remember the title? "The Salt Road"
+    #
+    # the title comes AFTER the question mark; keeping only the question would
+    # drop it, and recall would return passages about titles in general.
+    # Quotation marks are the person saying "this exact name"; they are the
+    # strongest subject signal in the message, never filler.
+    joined = " ".join(asked)
+    quoted = [q.strip() for q in re.findall(r"[“\"]([^”\"]{2,80})[”\"]",
+                                            text or "")]
+    extra = [q for q in quoted if q and q not in joined]
+    return " ".join(asked + extra)
 
 
 def _focus(want, db_path=None, query=""):

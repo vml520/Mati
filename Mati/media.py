@@ -692,8 +692,8 @@ def _hears(text):
     # ⚠️⚠️ "START" IS NOT A PLAY VERB ON ITS OWN. Someone working on a story
     # says
     #
-    #   "I think I want to start the story with the Akkadian version of …"
-    #   "Actually I want to start with Genesis 5."
+    #   "I think I want to start the story with the older version of …"
+    #   "Actually I want to start with chapter 5."
     #
     # and each must not come back as "I do not know “…” as a station" in no
     # time at all, by code. `start`, `show me`, `find me`, `pull up` and `bring

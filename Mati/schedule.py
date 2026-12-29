@@ -38,10 +38,11 @@ Quiet hours apply to interruption regardless of kind, and they apply to the
 clock rather than to activity — Mati does not get to decide that you are
 probably awake.
 
-PRACTICAL TIME, NOT FUNCTIONAL TIME. `sense()` is what goes into a turn: not a
-timestamp but the human shape of it — that it is late, that you have not spoken
-in four days, that you asked about this yesterday morning. That is what lets
-Mati say "it's late, this can wait" rather than reporting a clock reading.
+PRACTICAL TIME. `now_line()` is what goes into a turn: the part of the day
+beside the time and the date, and how many days since you last spoke. The part
+of the day (`sense()`) is what lets Mati say "it's late, this can wait"; the
+date is there because a model that is not given it makes one up. A question
+about the time itself is answered by code (`clock.py`).
 
 REFUSING TO GUESS. A reminder whose time cannot be read confidently is
 REFUSED, not approximated. A reminder that fires at the wrong time is worse
@@ -281,6 +282,23 @@ _REMIND = re.compile(
     r"\b(?:remind|remember to tell|nudge|ping)\s+me\b(?:\s+to\b)?\s*(.*)",
     re.I)
 
+# ⚠️ A REMINDER IS "remind me" WITH WHAT OR WHEN AFTER IT. "Remind me, what's
+# the date?" asks the date, and `clock._ANTI` reads it the same way. So a
+# question straight after "remind me" (a question word, or a yes-or-no
+# question) is not a reminder. It stays one when a time is read and no question
+# mark ends it: "remind me what to buy tomorrow", because a reminder missed is
+# worse than a question answered. "Remind me, is it Tuesday?" reads a time too;
+# its "?" decides.
+_ASKS = re.compile(
+    r"^[\s,:;.!?\u2013\u2014-]*"
+    r"(?:(?:please|again)\b[\s,:;\u2013\u2014-]*)*"
+    r"(?:(?:what(?:['\u2019]?s)?|who(?:['\u2019]s)?|whose|which"
+    r"|where(?:['\u2019]s)?|how|why|whether)\b"
+    r"|when\s+(?:did|do|does|was|were|is|are|will|have|has|had"
+    r"|(?:we|i|you)\s+last)\b"
+    r"|(?:is|are|was|were|am|do|does|did|have|has|had|can|will)\b)",
+    re.I)
+
 
 def read_reminder(text, now=None):
     """(what, when) if this is a reminder request that can be honoured.
@@ -292,8 +310,11 @@ def read_reminder(text, now=None):
     m = _REMIND.search(text or "")
     if not m:
         return None
-    what = m.group(1).strip(" .!?,")
     when = read_time(text, now=now)
+    if _ASKS.match(m.group(1)) and (
+            when is None or (text or "").rstrip().endswith("?")):
+        return None
+    what = m.group(1).strip(" .!?,")
     # Strip the time phrase out of the thing to be reminded of.
     # Longest first: stripping "tomorrow" before "tomorrow morning" leaves a
     # stray "morning" in the thing to be reminded of.
@@ -655,6 +676,17 @@ def _gap(seconds):
     return "a long time ago"
 
 
+def part_of_day(hour):
+    """The part of the day an hour falls in. ⚠️ THE ONE SCALE: every line that
+    names the part of the day takes it from here, so no two of them can call
+    the same hour by different names."""
+    return ("the middle of the night" if hour < 5 else
+            "early morning" if hour < 8 else
+            "morning" if hour < 12 else
+            "afternoon" if hour < 17 else
+            "evening" if hour < 21 else "late evening")
+
+
 def sense(now=None, db_path=None):
     """The human shape of the current time — for the turn, not for a log.
 
@@ -662,12 +694,7 @@ def sense(now=None, db_path=None):
     can wait", which needs a sense of lateness, not a clock reading.
     """
     t = datetime.fromtimestamp(now or time.time())
-    hour = t.hour
-    part = ("the middle of the night" if hour < 5 else
-            "early morning" if hour < 8 else
-            "morning" if hour < 12 else
-            "afternoon" if hour < 17 else
-            "evening" if hour < 21 else "late evening")
+    part = part_of_day(t.hour)
     out = {"part_of_day": part, "weekday": t.strftime("%A"),
            "clock": t.strftime("%H:%M"), "quiet": in_quiet_hours(now, db_path)}
     last = _last_spoke(db_path)
@@ -683,6 +710,114 @@ def sense_line(now=None, db_path=None):
     if s.get("since_last"):
         line += f"; you last spoke {s['since_last']}"
     return line + "."
+
+
+# ── the dated lines: `<now>`, and the first line on waking ───────────────────
+# ⚠️ NO "YOU". A "you" addressed to Mati is often turned towards the person.
+# `<now>` states facts with no pronoun; the waking line says "I".
+#
+# ⚠️ DAYS BY LOCAL CALENDAR DATE, as Mati's age is (`lifetime.age_days`): a
+# talk at 23:00 yesterday was 1 day ago at 01:00 today, not 0.
+
+def _hm(t):
+    """"5:13" — the part of the day beside it says morning or evening."""
+    return f"{t.hour % 12 or 12}:{t.minute:02d}"
+
+
+def _in_part(t):
+    """"in the morning" — for when Mati woke, on `part_of_day`'s scale."""
+    return "in the " + part_of_day(t.hour).removeprefix("the ")
+
+
+def _day(t, year=True):
+    """"Monday, 5 January 2026"; without the year, "Monday, 5 January"."""
+    return f"{t:%A}, {t.day} {t:%B}" + (f" {t.year}" if year else "")
+
+
+def _days(then, now):
+    return (now.date() - then.date()).days
+
+
+def _ago(days, before=False):
+    if days <= 0:
+        return "the same day" if before else "today"
+    if days == 1:
+        return "the day before" if before else "yesterday"
+    return f"{days} days {'before' if before else 'ago'}"
+
+
+def _last_conversation(now, db_path=None, before=False):
+    """"Last conversation: Monday, 5 January, 12 days ago." None before the
+    first conversation.
+
+    ⚠️ ON A TURN, NOT THIS CONVERSATION (`clock.last_before`), or from the
+    second message on it would always say today. The waking line (`before`)
+    looks back from the waking, when there is none to leave out."""
+    if before:
+        last = _last_spoke(db_path)
+        if not last:
+            return None
+        t = datetime.fromtimestamp(last)
+    else:
+        from . import clock
+        talks = clock._talks(db_path)
+        t = clock.last_before(now, talks, db_path)
+        if t is None:
+            return ("No conversation before this one."
+                    if any(x <= now for x in talks) else None)
+    return (f"Last conversation: {_day(t, year=t.year != now.year)}, "
+            f"{_ago(_days(t, now), before)}.")
+
+
+def _first_conversation(now, db_path=None):
+    """"First conversation: Monday, 5 January 2026, 138 days ago." Mati's
+    beginning, said as the first conversation: not an age, not a birth."""
+    from . import lifetime
+    try:
+        b = lifetime.born(db_path)
+    except Exception:
+        b = None
+    if not b:
+        return None
+    t = b.astimezone().replace(tzinfo=None)
+    return f"First conversation: {_day(t)}, {_ago(_days(t, now))}."
+
+
+def now_line(now=None, db_path=None):
+    """The `<now>` that closes every turn: the time and the date, when the
+    last conversation was, and when the first one was."""
+    t = datetime.fromtimestamp(now or time.time())
+    part = sense(now, db_path)["part_of_day"]
+    # ⚠️ BOTH CLOCKS, so that neither can be misread.
+    out = [f"Now: {part}, {t:%H:%M} ({_hm(t)} "
+           f"{'am' if t.hour < 12 else 'pm'}), {_day(t)}."]
+    last = _last_conversation(t, db_path)
+    out.append(last or "No conversation yet.")
+    first = _first_conversation(t, db_path)
+    if first:
+        out.append(first)
+    return " ".join(out)
+
+
+def wake_opening(now=None, db_path=None):
+    """The waking block's first line. The block is built once and kept, so it
+    says when Mati WOKE, which stays true; the live time is only in `<now>`.
+
+    ⚠️ THE DAY, NEVER THE MINUTE. The waking block sits early in the prompt,
+    and the model keeps what it has read of a prompt so the next turn need
+    not read it again. A minute here would change at every waking, and then
+    everything after it is read again. The time of day is in `<now>`, which
+    comes last.
+
+    ⚠️ IN THE FIRST PERSON. With no subject the line is given back as the
+    person's words, and "you" is read as the person. "I" points at Mati, as
+    the charter does."""
+    t = datetime.fromtimestamp(now or time.time())
+    out = [f"I woke {_in_part(t)} on {_day(t)}."]
+    last = _last_conversation(t, db_path, before=True)
+    out.append(("My " + last[0].lower() + last[1:]) if last
+               else "No conversation yet.")
+    return " ".join(out)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -180,23 +180,6 @@ def _health(conn, lm=None):
     return out
 
 
-def _since_last_episode(conn, now=None):
-    """How long since Mati last spoke, from the record. None if it never has."""
-    import time as _t
-    from datetime import datetime as _dt
-    try:
-        row = conn.execute(
-            "SELECT wall_created FROM notes WHERE source = 'episode' "
-            "ORDER BY wall_created DESC LIMIT 1").fetchone()
-        if not row or not row[0]:
-            return None
-        then = _dt.fromisoformat(row[0]).timestamp()
-        secs = (now or _t.time()) - then
-        return _dur(secs) if secs > 60 else None
-    except Exception:
-        return None
-
-
 def _last_question(conn, limit=160):
     """The last thing the person said, in their own words.
 
@@ -229,10 +212,9 @@ def _last_subject(conn):
     Words from the last exchange — KEYWORDS, and said to be keywords.
 
     ⚠️ `topic_of` returns a bag of salient words, not a sentence. Dropped into
-    prose it read as "You last spoke about three schools read don't remember
-    reading specific conversation history however recall discussed subjects
-    still present regarding tlacaelel..." — forty words of salad presented as a
-    subject. Six words, labelled as words, is honest and is what it actually
+    prose it would read as "You last spoke about garden read don't remember
+    specific beds however recall discussed tomatoes still present..." — a
+    salad of words presented as a subject. Six words, labelled as words, is honest and is what it actually
     has.
     """
     from Mati import bridge, vault
@@ -266,36 +248,13 @@ def orientation(lm=None, tok=None, *, since=None, was_shutdown=False,
     conn = _conn(db_path)
     parts = []
 
-    try:
-        when = schedule.sense_line(now=now)
-    except Exception:
-        when = None
     gap = _dur(now - since) if since else None
     rested = "shut down" if was_shutdown else "asleep"
+    # The day Mati woke and the last conversation, both from the record and the
+    # clock. How long it slept is said only when it is known.
+    opening = schedule.wake_opening(now=now, db_path=db_path)
     if gap:
-        opening = (f"You are waking. {when or ''} You were {rested} "
-                   f"for {gap}.").strip()
-    else:
-        # A cold start has no `slept_at`. A person waking does not know how
-        # long they slept either; they look at the clock and infer. Mati has a
-        # clock AND a record, so it states when it last SPOKE rather than
-        # opening with a disclaimer.
-        #
-        # The last episode's timestamp is not the same fact as when it went to
-        # sleep, and it is not presented as one: it says when it last spoke,
-        # which is true, checkable, and the thing that actually orients.
-        gap_spoke = _since_last_episode(conn, now=now)
-        if gap_spoke:
-            # `sense_line` already ends with a vague "you last spoke a little
-            # while ago". Saying it again with a number reads as two different
-            # facts, so the vague clause gives way to the precise one.
-            stem = re.split(r";\s*you last spoke", when or "")[0].rstrip(" .;")
-            opening = (f"You are waking. {stem}"
-                       f"{'; ' if stem else ''}you last spoke "
-                       f"{gap_spoke} ago.").strip()
-        else:
-            opening = (f"You are waking. {when or ''} You do not know how long "
-                       f"you were {rested} — do not guess if they ask.").strip()
+        opening += f" Had been {rested} for {gap}."
     parts.append(opening)
 
     away = _away(conn, since)

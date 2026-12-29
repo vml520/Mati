@@ -1145,6 +1145,7 @@
   async function ask(text) {
     const ac = new AbortController();
     inflight = ac;
+    seen = "";
     let res;
     try {
       res = await fetch("/chat", {
@@ -1154,6 +1155,7 @@
                                film: filmReport() })
       });
     } catch (e) {
+      if (e.name === "AbortError") { setState(null); return; }   // ended by the person
       inflight = null;
       // ⚠️ Opened from a file:// page, or Mati is not running. Say which,
       // rather than leaving the avatar thinking forever.
@@ -1292,6 +1294,7 @@
 
   const queue = [];
   let draining = false;
+  let seen = "";      // every line of this reply that has been on screen
   function enqueue(line) {
     queue.push(line);
     if (!draining) drain();
@@ -1344,6 +1347,7 @@
     }
     draining = true;
     say(line);
+    seen += (seen ? " " : "") + line;
     // ~55 wpm floor, 2.4s minimum for a short line.
     const ms = Math.max(2400, line.split(/\s+/).length * 380);
     timer = setTimeout(drain, ms);
@@ -2336,18 +2340,29 @@
   // rather than arriving as a non-sequitur. Telling the server is not
   // optional — aborting only the fetch would leave Mati believing it
   // finished a sentence nobody heard.
-  async function interrupt() {
-    if (!inflight) return;
-    const heard = $("subs").textContent || "";
-    try {
-      await fetch("/interrupt", {
+  // ⚠️ ONE CUT PER REPLY, however many keys arrive while the server is being
+  // told; and whoever sends the next message waits for that telling, or the
+  // server would take the cut for the new message's.
+  let cutting = Promise.resolve();
+  function interrupt() {
+    if (inflight) {
+      const heard = $("doc").hidden ? seen : $("docBody").textContent;
+      cutting = fetch("/interrupt", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session: SESSION, said: heard })
-      });
-    } catch (e) { /* the abort below still stands */ }
-    inflight.abort();
-    inflight = null;
-    clearQueue();
+      }).catch(() => { /* the abort below still stands */ });
+      inflight.abort();
+      inflight = null;
+      clearQueue();
+    }
+    return cutting;
+  }
+
+  // Silences what is being read aloud. Resolves to whether anything was.
+  function quiet() {
+    return fetch("/listen/start", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then((r) => r.json()).then((d) => !!d.quieted).catch(() => false);
   }
 
   $("docClose").addEventListener("click", hideDoc);
@@ -2834,7 +2849,7 @@
     e.preventDefault();
     const v = $("entry").value.trim();
     if (!v) return;
-    if (inflight) await interrupt();
+    await interrupt();
     $("entry").value = "";
     clearQueue();
     hideDoc();
@@ -2852,7 +2867,9 @@
 
   const HOLD_MS = 350;
   const entryEl = $("entry"), composerEl = $("composer");
-  if (!(navigator.mediaDevices && window.MediaRecorder))
+  // Where this browser cannot record, the hint does not offer it.
+  const CAN_RECORD = !!(navigator.mediaDevices && window.MediaRecorder);
+  if (!CAN_RECORD)
     entryEl.placeholder = "Type something";
   const ENTRY_HINT = entryEl.placeholder;
   let holdTimer = null, holdUndo = null, dict = null, hintTimer = null;
@@ -2869,12 +2886,33 @@
     hintTimer = setTimeout(() => { entryEl.placeholder = ENTRY_HINT; }, 4000);
   }
 
-  function dictAllowed() {
+  function promptHasKeys() {
     const a = document.activeElement;
     if (a !== entryEl && a !== document.body && a !== null) return false;
     if (!SERVED || entryEl.offsetParent === null) return false;
-    if (document.querySelector("dialog[open]")) return false;
-    return !!(navigator.mediaDevices && window.MediaRecorder);
+    return !document.querySelector("dialog[open]");
+  }
+
+  // ── The space bar ends the response ─────────────────────────────────────
+  // ⚠️ ONLY FROM AN EMPTY PROMPT. After a word it is a space like any other.
+  // It acts as the key goes down: held on, it opens the microphone, and that
+  // ends the response as well.
+  // Returns true when the page could see there was something to end. What is
+  // read aloud after the last line has gone only the server knows of, so the
+  // space is typed, and taken back if there was a voice to stop.
+  function endResponse() {
+    const showing = !!inflight || draining;
+    if (showing) {
+      interrupt();
+      clearQueue();
+      fadeOut();
+    }
+    const before = entryEl.value;
+    quiet().then((spoke) => {
+      if (spoke && !showing && entryEl.value === before + " ")
+        entryEl.value = before;
+    });
+    return showing;
   }
 
   function cancelHold() { clearTimeout(holdTimer); holdTimer = null; holdUndo = null; }
@@ -2887,8 +2925,9 @@
     }
     if (spaceTaken || holdTimer) { e.preventDefault(); return; }
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-    if (!dictAllowed()) return;
-    if (document.activeElement === entryEl) {
+    if (!promptHasKeys()) return;
+    const ended = !entryEl.value.trim() && endResponse();
+    if (document.activeElement === entryEl && !ended) {
       const v = entryEl.value, a = entryEl.selectionStart ?? v.length,
             b = entryEl.selectionEnd ?? v.length;
       holdUndo = { before: v, a, b, after: v.slice(0, a) + " " + v.slice(b) };
@@ -2896,7 +2935,7 @@
       e.preventDefault();
       entryEl.focus();
     }
-    holdTimer = setTimeout(startDictation, HOLD_MS);
+    holdTimer = setTimeout(CAN_RECORD ? startDictation : cancelHold, HOLD_MS);
   }, true);
 
   document.addEventListener("keyup", (e) => {
@@ -2920,9 +2959,8 @@
     }
     const d = dict = { parts: [], t0: Date.now(), stream: null, rec: null,
                        release: false, keep: false };
-    if (inflight) interrupt();
-    fetch("/listen/start", { method: "POST",
-      headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    interrupt();                       // talking over a reply, like typing over it
+    quiet();
     dictHint("Opening the microphone…", "listening");
     try {
       d.stream = await navigator.mediaDevices.getUserMedia({ audio: true });

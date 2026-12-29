@@ -11,6 +11,12 @@ Nothing here touches the field, the vault or the worker. An interruption
 abandons a REPLY; it never abandons a write. Once θ₀ has started moving it
 finishes, and nothing in this file bends that.
 
+⚠️ **THE REPLY REALLY STOPS (`Stop`).** Marking the exchange and letting the turn
+run on is not an interruption: the abandoned answer is written to the end, read
+aloud, and kept as said, and the next question waits behind it. So a turn holds
+a `Stop`. Set, it closes the model's connection, silences the voice, and ends
+the turn with `Interrupted`.
+
 ⚠️ **THE ALTERNATIVE IS TWO EPISODES, AND THAT IS THE FAILURE.** If the
 abandoned exchange and the correction are stored separately, recall can surface
 the abandoned half ALONE, with nothing attached saying it was abandoned — and
@@ -49,6 +55,9 @@ short is a fault.
 from __future__ import annotations
 
 import json
+import re
+import socket
+import threading
 import time
 
 # Marker written into the combined prompt. Deliberately wordy and unlikely to
@@ -62,6 +71,100 @@ MARK = "— [interrupted] —"
 BARELY_STARTED_WORDS = 2
 
 
+class Interrupted(BaseException):
+    """The person typed over this reply. ⚠️ NOT AN `Exception`: a turn is full
+    of `except Exception` that rightly keep a small failure from costing a
+    reply, and every one of them would swallow this and carry on."""
+
+
+class Stop:
+    """One turn's way of being stopped, from the thread that hears of it."""
+
+    def __init__(self):
+        self.said = ""                   # what had been shown when it was cut
+        self.opener = ""                 # "Hm.", shown first, no part of the answer
+        self._set = threading.Event()
+        self._lock = threading.Lock()
+        self._conn = None
+
+    def is_set(self):
+        return self._set.is_set()
+
+    def check(self):
+        if self._set.is_set():
+            raise Interrupted()
+
+    def hold(self, conn):
+        """The connection the model is answering on, or None when it is done."""
+        with self._lock:
+            self._conn = conn
+            cut = self._set.is_set()
+        if cut:
+            self._hang_up(conn)
+
+    def cut(self, said=""):
+        """Stop it. True the first time; later calls change nothing."""
+        with self._lock:
+            if self._set.is_set():
+                return False
+            said, opener = _words_in(said), " ".join(self.opener.split())
+            if opener and said.startswith(opener):
+                said = _words_in(said[len(opener):])
+            self.said = said
+            self._set.set()
+            conn = self._conn
+        self._hang_up(conn)
+        return True
+
+    @staticmethod
+    def _hang_up(conn):
+        # ⚠️ `shutdown`, NOT `close`. The turn's thread is blocked reading this
+        # socket, for a minute when the prompt is long, and only a shutdown
+        # wakes it. Ollama stops working when its caller goes.
+        try:
+            conn.sock.shutdown(socket.SHUT_RDWR)
+        except (AttributeError, OSError):
+            pass
+
+
+class Stoppable:
+    """The language model, stopping when its turn does. Everything else about
+    it passes through."""
+
+    def __init__(self, llm, stop):
+        self._llm, self._stop = llm, stop
+
+    def __getattr__(self, name):
+        got = getattr(self._llm, name)
+        return self._stream if name == "stream_reply" else \
+            self._whole if name == "reply" else got
+
+    def _whole(self, *a, **k):
+        self._stop.check()
+        return self._llm.reply(*a, **k)
+
+    def _stream(self, *a, **k):
+        self._stop.check()
+        if getattr(self._llm, "holds", False):
+            k["hold"] = self._stop.hold
+        try:
+            for piece in self._llm.stream_reply(*a, **k):
+                self._stop.check()
+                yield piece
+        except Exception:                # the closed connection, most often
+            self._stop.check()
+            raise
+        finally:
+            self._stop.hold(None)
+        self._stop.check()
+
+
+def _words_in(said):
+    """What was shown, or "" when it was only the waiting dots."""
+    said = " ".join((said or "").split())
+    return said if re.search(r"\w", said) else ""
+
+
 class Exchange:
     """One conversational unit: what was asked, in parts, and what was said.
 
@@ -73,6 +176,8 @@ class Exchange:
         self.parts = []                  # [{"text": str, "at": float}]
         self.said = ""                   # what Mati actually got out
         self.cut_at = None               # words reached when cut off
+        self.answered = False            # a reply to it was finished
+        self.left = []                   # parts cut before a word was shown
         if first:
             self.add(first)
 
@@ -86,7 +191,7 @@ class Exchange:
 
     def cut(self, said):
         """Mati was cut off having emitted `said`."""
-        self.said = (said or "").strip()
+        self.said = _words_in(said)
         self.cut_at = len(self.said.split())
         return self
 
@@ -110,6 +215,10 @@ class Exchange:
             out.append(MARK)
             out.append(p["text"])
         return " ".join(out)
+
+    def asked(self, text):
+        """`text`, after whatever was typed over before a word was shown."""
+        return "\n".join([*self.left, text])
 
     def latest(self):
         """The part Mati is actually answering now."""

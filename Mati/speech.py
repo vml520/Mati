@@ -530,9 +530,11 @@ def wanted():
 
 class Reply:
 
-    def __init__(self):
+    def __init__(self, stopped=None):
         self._notes = {}
         self._model = None
+        # Has this turn been typed over? Nothing more of it is said, then.
+        self._stopped = stopped or (lambda: False)
 
     def record(self, text, note):
         if text and note:
@@ -571,9 +573,8 @@ class Reply:
         except Exception:
             pass
 
-    @staticmethod
-    def _speak(said):
-        if said and re.search(r"\w", said):
+    def _speak(self, said):
+        if said and re.search(r"\w", said) and not self._stopped():
             enqueue(said)
 
 
@@ -829,7 +830,8 @@ def _pump():
 
 
 def drain():
-    """Drop anything queued and silence what is speaking."""
+    """Drop anything queued and silence what is speaking. Returns True if
+    anything was, between two sentences included."""
     global _pending, _epoch
     # ⚠️ A DRAINED SENTENCE MUST STILL BE SHOWN. Its `on_start` is what puts
     # it on screen, so dropping it silently would lose text the person never
@@ -846,7 +848,8 @@ def drain():
         _discard(left)
     for _said, on_start, _path in pending:
         _show({"on_start": on_start})
-    return stop()
+    waiting = cur is not None or left is not None or bool(pending)
+    return stop() or waiting
 
 
 def say(text, db_path=None):

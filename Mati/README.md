@@ -216,6 +216,9 @@ in.
   arrow — or hold the space bar and talk, and let go to see your words in the
   box. The first time, your browser asks to use the microphone and macOS asks
   to allow speech recognition. Recognition runs on this Mac only.
+- **To stop a reply**, tap the space bar while the message box is empty, or
+  just start on your next message. Mati stops writing and stops talking, and
+  remembers how far it got.
 - **Mati's reply** appears in the middle of the window, a line at a time. Longer answers with
   a structure, such as the morning report, appear on a card that stays until
   you close it with **✕**.

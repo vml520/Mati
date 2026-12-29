@@ -226,7 +226,7 @@ def line(db_path=None, now=None):
     them, quote them, or say how many there are."* Code that announced and
     counted them on every memory-adjacent turn would break that rule on the
     model's behalf. Nobody asking "do you recall our conversation about
-    Akkad?" wants an inventory read-out first — and the same sentence arriving
+    the garden?" wants an inventory read-out first — and the same sentence arriving
     every time is a canned response, whichever module it comes from.
 
     The count is not thrown away; it is in `count_line`, for the one question

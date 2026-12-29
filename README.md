@@ -172,6 +172,8 @@ in.
 - **The message box.** Type and press Return, or **hold the space bar and
   talk**. The first time, your browser asks to use the microphone and macOS
   asks to allow speech recognition.
+- **To stop a reply**, tap the space bar while the message box is empty, or
+  just start on your next message.
 - **Replies** appear a line at a time. Longer ones, like the morning report,
   appear on a card you close with **✕**.
 - **What's playing** shows in a small label with **Play**, **Pause** and

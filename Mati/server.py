@@ -262,6 +262,9 @@ class FieldService:
         self.slow = False
         # Exchanges cut off mid-reply, per session. See interruption.py.
         self._pending = {}
+        # The turns being answered or waiting to be, per session: what
+        # `interrupt` stops.
+        self._stops = {}
         self.was_shutdown = False
 
         # Try to unlock BEFORE loading the field, so what the field reads first
@@ -339,8 +342,12 @@ class FieldService:
         self.work = queue.Queue()
         self.last_activity = time.time()
         # `last_activity` is moved by the worker too, so it cannot answer "how
-        # long since anyone talked to me". This one is set ONLY by a real turn.
+        # long since anyone talked to me". This one is set ONLY by a real turn:
+        # once when it arrives and again when its reply completes.
         self.last_turn = time.time()
+        # The `last_turn` that the most recent rest followed. A rest is owed
+        # only once something has been said since — see `_may_rest`.
+        self._rested_at_turn = None
         self._stirred_on = None
         self.stats = {"turns": 0, "episodes": 0, "reindexed": 0,
                       "last_reindex": None}
@@ -677,10 +684,14 @@ class FieldService:
         released field could not dream, because there would be no field in
         memory to dream with.
 
-        `self.slow` is its own idempotence guard: the idle pass only calls this
-        when not already slow.
+        ⚠️ ONE REST PER QUIET SPELL, AND `slow` CANNOT GUARANTEE THAT ALONE.
+        Being spoken to clears it, and so does the morning schedule, while the
+        quiet clock still reads hours. `_rested_at_turn` records which turn
+        this rest followed, and `_may_rest` refuses another until a newer turn
+        exists.
         """
         self.slow = True                      # keep the field, do less
+        self._rested_at_turn = self.last_turn
         self.consolidate()
         # ⚠️ THE DAY'S LEARNING BECOMES THE ADDRESS SPACE HERE, AND NOWHERE
         # ELSE. Through the day Mati addresses against a frozen θ₀ and
@@ -1392,6 +1403,33 @@ class FieldService:
         with self._sessions_lock:
             return list(self.sessions.get(session_id, []))
 
+    def _cut_short(self, session_id, text, ex, stop, opener, remember, t0):
+        """A reply that was typed over: keep the question and what was shown of
+        the answer, and nothing that was still coming.
+
+        The exchange stays open, so the next message joins it and the two are
+        one memory (`interruption.py`)."""
+        said = f"{stop.said.rstrip('.… ')}…" if stop.said else ""
+        if said:
+            self.append_history(session_id, text, said)
+        else:
+            # ⚠️ NO EMPTY ANSWER IN THE HISTORY: a 3B copies what it finds
+            # there. The question waits and goes in with the next one.
+            ex.left.append(text)
+        if remember:
+            try:
+                from . import daylog
+                daylog.append(daylog.THEM, text)
+                if opener and said:
+                    daylog.append(daylog.MATI, opener, note=daylog.OPENER)
+                if said:
+                    daylog.append(daylog.MATI, said)
+            except Exception:                           # noqa: BLE001
+                pass
+        self.last_turn = self.last_activity = time.time()
+        self.telemetry.publish(stage="idle", session=session_id)
+        return said, {"cut": True, "seconds": round(time.time() - t0, 2)}
+
     def _said_in_code(self, session_id, text, said, remember, on_chunk, t0,
                       info, ref=None):
         if on_chunk:
@@ -1481,7 +1519,8 @@ class FieldService:
         return {}
 
     def interrupt(self, session_id, said):
-        """The person started typing over the reply. Hold what was said.
+        """The person started typing over the reply. Stop it, and hold what
+        was said.
 
         ⚠️ THIS ABANDONS A REPLY AND NOTHING ELSE. No field write is cancelled,
         no queued episode is dropped, no lock is touched — once θ₀ has started
@@ -1489,6 +1528,18 @@ class FieldService:
         invariant that two owners of θ₀ is the unrecoverable mistake is older
         than this feature and does not bend for it.
         """
+        with self._sessions_lock:
+            stops = list(self._stops.get(session_id, ()))
+        # ⚠️ STOPPED FIRST, THEN SILENCED, so nothing is queued to be spoken
+        # after the queue was emptied.
+        cut = [s for s in stops if s.cut(said)]
+        if cut:
+            said = cut[-1].said
+            try:
+                from . import speech
+                speech.drain()
+            except Exception:                           # noqa: BLE001
+                pass
         ex = self._pending.get(session_id)
         if ex is None:
             return None
@@ -1497,7 +1548,25 @@ class FieldService:
         return interruption.summarise(ex)
 
     def chat(self, session_id, text, on_chunk=None, remember=True, film=None):
-        """Run one turn. Blocks until the reply is complete; episode deferred."""
+        """Run one turn. Blocks until the reply is complete; episode deferred.
+        A reply that is typed over ends early, with `info["cut"]`."""
+        stop = interruption.Stop()
+        with self._sessions_lock:
+            self._stops.setdefault(session_id, []).append(stop)
+        try:
+            return self._take_turn(session_id, text, on_chunk, remember, film,
+                                   stop)
+        finally:
+            with self._sessions_lock:
+                self._stops[session_id].remove(stop)
+
+    def _take_turn(self, session_id, text, on_chunk, remember, film, stop):
+        # ⚠️ FIRST, BEFORE `_require_awake`. A turn in progress is not silence:
+        # a reply can take a minute or more, and for all of it the idle pass
+        # must see that the person is here. Left until the reply completes, a
+        # turn arriving after two quiet hours would have the night's rest and
+        # the long idle work start underneath it.
+        self.last_turn = time.time()
         self._require_awake()
         self.last_activity = time.time()
         t0 = time.time()
@@ -1622,6 +1691,7 @@ class FieldService:
             if self.verbose:
                 print(f"  [smalltalk] skipped: {e}", file=sys.stderr)
         if opener:
+            stop.opener = opener
             chunk(opener + "\n\n")
             # ⚠️ THE OPENER IS SPOKEN TOO. This is the patience line — "Hm.",
             # "Let me sit with that a second." — and it is the single most
@@ -1667,31 +1737,50 @@ class FieldService:
             ex = interruption.Exchange(text)
         self._pending[session_id] = ex
 
-        with self.field():
-            self.telemetry.publish(stage="thinking", session=session_id)
-            history = self.history(session_id)
-            reply, info = turn(self.lm, self.tok, self.chat_llm, text,
-                               # ⚠️ THE ONE CALLER WITH A PERSON WAITING.
-                               # `turn(speak=...)` defaults to False so
-                               # anything else that runs a turn stays silent.
-                               speak=True,
-                               history=history, verbose=self.verbose,
-                               remember=remember, on_chunk=chunk,
-                               episode_sink=sink,
-                               prev_episode_id=self.last_episode.get(session_id),
-                               prev_challenged=self.last_challenged.get(
-                                   session_id, False),
-                               session=session_id,
-                               oriented=self.orientation is not None,
-                               speaker=self._speaker.get(session_id),
-                               exchange=ex, opener=opener)
+        # ⚠️ ONLY WHILE THE REPLY IS BEING MADE. Once it is whole the turn runs
+        # to its end, typed over or not: what follows are writes.
+        llm = self.chat_llm
+        try:
+            with self.field():
+                # ⚠️ TYPED OVER WHILE IT WAITED: it is not started at all.
+                stop.check()
+                # The one before was already whole when it was typed over, so
+                # there is nothing for this message to continue.
+                if ex.answered:
+                    ex = interruption.Exchange(text)
+                    self._pending[session_id] = ex
+                self.telemetry.publish(stage="thinking", session=session_id)
+                history = self.history(session_id)
+                reply, info = turn(self.lm, self.tok,
+                                   llm and interruption.Stoppable(llm, stop),
+                                   text,
+                                   # ⚠️ THE ONE CALLER WITH A PERSON WAITING.
+                                   # `turn(speak=...)` defaults to False so
+                                   # anything else that runs a turn stays
+                                   # silent.
+                                   speak=True, stopped=stop.is_set,
+                                   history=history, verbose=self.verbose,
+                                   remember=remember, on_chunk=chunk,
+                                   episode_sink=sink,
+                                   prev_episode_id=self.last_episode.get(
+                                       session_id),
+                                   prev_challenged=self.last_challenged.get(
+                                       session_id, False),
+                                   session=session_id,
+                                   oriented=self.orientation is not None,
+                                   speaker=self._speaker.get(session_id),
+                                   exchange=ex, opener=opener)
+        except interruption.Interrupted:
+            return self._cut_short(session_id, text, ex, stop, opener,
+                                   remember, t0)
 
         # ⚠️ A COMPLETED REPLY CLOSES THE EXCHANGE. Without this the session
         # would accumulate parts forever and every later turn would be filed as
         # a continuation of the first thing ever said in it.
         if reply is not None:
-            self.append_history(session_id, text, reply)
+            self.append_history(session_id, ex.asked(text), reply)
             self._pending.pop(session_id, None)
+            ex.answered = True
         if opener and reply:
             reply = f"{opener}\n\n{reply}"
         self.last_challenged[session_id] = bool(info.get("challenging"))
@@ -1794,10 +1883,14 @@ class FieldService:
         except Exception:
             return False
         if not sched:
-            return False              # no pattern; nothing to honour
+            return False              # no evening pattern; silence decides
         hour = now.hour + now.minute / 60.0
         daytime = (morning is None or now >= morning) and hour < sched["sleep_hour"]
-        if not self.asleep and not self.slow and not daytime:
+        # ⚠️ PAST THE USUAL HOUR *AND* ACTUALLY QUIET. The hour alone would
+        # start the night under a conversation that happens to run late, and
+        # start it again after every message, since each one ends the rest.
+        if (not self.asleep and not self.slow and not daytime
+                and time.time() - self.last_turn >= self._idle_after()):
             self.rest()               # keep the field, consolidate, dream
             return True
         return False
@@ -1841,6 +1934,23 @@ class FieldService:
         except Exception as e:
             return {"error": repr(e)}
 
+
+    def _may_rest(self):
+        """Is a night's rest owed? Something new was said, and they have gone.
+
+        A rest consolidates what happened since the last one, so it needs both
+        halves: a turn newer than the one the last rest followed, and
+        `C.SLEEP_AFTER_SECONDS` of silence after it.
+
+        ⚠️ SILENCE ALONE IS NOT ENOUGH. The morning schedule clears `slow`
+        while `last_turn` still reads hours old, so an awake Mati in a quiet
+        house would run the whole night — reflection, promotion, a full
+        reindex — a second time, just as the person arrives. Requiring a newer
+        turn makes each quiet spell worth one rest and no more.
+        """
+        return (not self.asleep and not self.slow
+                and self.last_turn != self._rested_at_turn
+                and time.time() - self.last_turn >= C.SLEEP_AFTER_SECONDS)
 
     def _idle_after(self):
         """How long a silence means this person has gone. Learned, cached."""
@@ -1947,9 +2057,9 @@ class FieldService:
         # day — the prediction and the day's rapport are rebuilt there and
         # nowhere else, so a machine simply left running needs this to rebuild
         # them at all — goes slow, keeps the field and goes on dreaming; a
-        # quiet night must not disconnect the terminal.
-        if (not self.asleep and not self.slow
-                and time.time() - self.last_turn >= C.SLEEP_AFTER_SECONDS):
+        # quiet night must not disconnect the terminal. `_may_rest` decides
+        # when one is owed.
+        if self._may_rest():
             self.rest()
             return True
 
@@ -3472,12 +3582,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": ok, "said": said, "id": vid,
                                "natural": _nv.voices()}, 200 if ok else 400)
         if path == "/listen/start":
+            # The space bar went down: to end the response, or to talk. What
+            # is being said aloud stops (and is still shown), as it does when
+            # they type over a reply. `quieted`: was anything being said?
+            quieted = False
             try:
                 from . import speech as _sp
-                _sp.drain()
+                quieted = _sp.drain()
             except Exception:
                 pass
-            return self._json({"ok": True})
+            return self._json({"ok": True, "quieted": bool(quieted)})
         if path == "/listen":
             import base64 as _b64
             import binascii as _ba
@@ -3976,7 +4090,10 @@ class Handler(BaseHTTPRequestHandler):
                 remember=remember, film=film)
             # The reply is complete here; the episode write is already queued and
             # runs after this response closes. That deferral is the whole point.
-            if gone:
+            if info.get("cut"):
+                print("  [chat] typed over: the reply was stopped",
+                      file=sys.stderr)
+            elif gone:
                 info["page_closed"] = True
                 print("  [chat] the page closed before the reply finished; "
                       "the turn was completed and kept", file=sys.stderr)

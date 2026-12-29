@@ -42,6 +42,30 @@ _ASKING = re.compile(r"\?|^\s*(?:what|who|when|where|which|how|why|did|do|does|"
                      r"is|are|was|were|can|could|would|should|tell me)\b", re.I)
 
 
+# Corrections already asked about since this process started. In memory on
+# purpose: a restart is a new sitting, and re-checking a fact once per sitting
+# is caution, while once per turn would be nagging.
+_ASKED_THIS_RUN = set()
+
+
+def _content_words(text):
+    """The NOUNS of a text, stemmed — what a question and a correction can
+    both be ABOUT.
+
+    Nouns, not "words minus a stop list": a stop list lets verbs like `have`
+    link unrelated sentences, and word rarity cannot fix that. The tagger is
+    the one `notes.search` focuses with. Where it is unavailable this falls
+    back to the stop list, which is coarser.
+    """
+    from . import notes, schedule
+    nouns = notes._nouns(text or "")
+    if nouns is not None:
+        return {w for w in nouns if len(w) > 3}
+    return {schedule._stem(w)
+            for w in re.findall(r"[a-z0-9'\-]+", (text or "").lower())
+            if len(w) > 3 and w not in notes.SEARCH_STOP}
+
+
 def total_corrections(db_path=None):
     """How many times Mati has been corrected. The track record."""
     from . import bridge
@@ -140,11 +164,25 @@ def needed(user_text, surfaced_ids, db_path=None):
     fixes = corrections_on(surfaced_ids, db_path)
     if not fixes:
         return None
+    # ⚠️ THE CORRECTION MUST BE ABOUT WHAT WAS ASKED, and surfacing is not
+    # evidence that it is. The field surfaces four memories every turn, and
+    # field addresses encode WHEN rather than WHAT, so a recent correction can
+    # ride along on unrelated questions. A shared noun is the cheapest honest
+    # check that the correction concerns this question.
+    wanted = _content_words(user_text)
+    fixes = {t: f for t, f in fixes.items()
+             if wanted & _content_words(_said(f))
+             and t not in _ASKED_THIS_RUN}
+    if not fixes:
+        return None
     # The most recently corrected of what surfaced.
     target = max(fixes)
     said = _said(fixes[target])
     if len(said) < 8:
         return None                 # nothing informative to check against
+    # Once is a question, twice is nagging. Whatever the answer, the person
+    # has now been asked.
+    _ASKED_THIS_RUN.add(target)
     if len(said) > 180:
         said = said[:177].rsplit(" ", 1)[0] + "…"
     # Quoting the person, not a memory. `bridge.state_block` forbids Mati
