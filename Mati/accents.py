@@ -30,9 +30,9 @@ def fold(text):
 
 
 # One capitalised name, accents and all: "José", "Íñigo", "Begoña".
-_UPPER = "A-ZÀ-ÖØ-Þ"
-_LOWER = "a-zß-öø-ÿ"
-NAME = rf"[{_UPPER}][{_LOWER}]{{1,20}}"
+UPPER = "A-ZÀ-ÖØ-Þ"
+LOWER = "a-zß-öø-ÿ"
+NAME = rf"[{UPPER}][{LOWER}]{{1,20}}"
 
 # Words that say nothing of what a question is about, folded.
 # ⚠️ ONLY THOSE THAT ARE NOT ALSO ENGLISH WORDS WITH A SUBJECT IN THEM: "son",

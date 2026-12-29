@@ -13,7 +13,8 @@ import unittest
 
 os.environ["MATI_HOME"] = tempfile.mkdtemp(prefix="mati-accents-")
 
-from Mati import accents, inquiry, notes, projects, radio, schedule, speaker, vault  # noqa: E402
+from Mati import (accents, bridge, inquiry, notes, projects, radio, rapport, schedule,  # noqa: E402
+                  speaker, vault)
 
 SAID = (
     "Mañana tengo una cita con el médico en Hermosillo.",
@@ -88,6 +89,13 @@ class Elsewhere(unittest.TestCase):
             got = next((m.group(1) for p in speaker._TELLS for m in [p.search(text)] if m), None)
             self.assertEqual(got, name)
         self.assertFalse(any(p.search("I'm just checking") for p in speaker._TELLS))
+
+    def test_names_elsewhere(self):
+        for name in ("José", "Íñigo", "Begoña", "Anna"):
+            self.assertEqual(rapport._ITS_ME.search(f"It's {name}.").group(1), name)
+            self.assertEqual(bridge._NAME_IN_PROFILE.search(f"The person I talk to is called {name}.").group(1), name)
+        self.assertEqual(bridge._NAME_IN_PROFILE.search("They are called Mary-Jane.").group(1), "Mary-Jane")
+        self.assertIsNone(rapport._ITS_ME.search("i am tired"))
 
     def test_topics(self):
         self.assertTrue(schedule.on_topic("la mudanza a Mérida", "hablamos de la mudanza a merida"))

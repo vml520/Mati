@@ -2271,7 +2271,8 @@ def forget_self_knowledge(session=None):
 
 
 _NAME_IN_PROFILE = re.compile(
-    r"\b(?:called|named|name is|I talk to is)\s+([A-Z][a-zA-Z\-']{1,20})")
+    r"\b(?:called|named|name is|I talk to is)\s+"
+    rf"([{accents.UPPER}][{accents.LOWER}{accents.UPPER}\-']{{1,20}})")
 
 
 def _name_the_pronouns(fact, who):

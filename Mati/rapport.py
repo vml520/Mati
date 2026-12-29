@@ -60,6 +60,8 @@ import re
 import time
 from datetime import datetime
 
+from . import accents
+
 # ⚠️ THE TURN MUST BE THE WHOLE PATTERN. "hello" is a greeting; "hello, what did
 # you read yesterday?" is a question with a greeting attached, and answering it
 # from here would shortcut the thing actually being asked. So every pattern is
@@ -99,7 +101,7 @@ _WHO_AM_I = re.compile(
 # "i am tired" from being read as an introduction.
 _ITS_ME = re.compile(
     r"(?i:^\s*(?:it'?s|this\s+is|i\s+am|i'?m)\s+)"
-    r"([A-Z][a-z]{1,20})\s*[.!]?\s*$")
+    r"(" + accents.NAME + r")\s*[.!]?\s*$")
 
 
 def _part_of_day(now=None):
